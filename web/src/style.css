@@ -34,7 +34,7 @@ body { background:var(--bg) var(--page-bg, none) center/cover fixed; }
 button.link { background:none; padding:6px 4px; font-size:13px; color:var(--muted); text-decoration:underline; min-width:0; flex:0 0 auto; }
 button#sound[aria-pressed="false"] { text-decoration:line-through; }
 #loader { position:fixed; inset:0; z-index:10; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:16px; }
-#loader .logo { max-width:min(80vw,480px); }
+#loader .logo { width:auto; height:auto; max-width:min(86vw,480px); max-height:34vh; object-fit:contain; }
 #loader h1 { color:var(--gold); font-size:36px; margin:0; }
 #loader .bar { width:min(70vw,320px); height:8px; border-radius:4px; background:var(--panel); overflow:hidden; }
 #loadBar { height:100%; width:0; background:var(--gold); transition:width .2s; }
@@ -61,3 +61,4 @@ canvas.pickable { cursor:pointer; }
   background:#1c140d; border:1px solid #3a2c1f; border-radius:10px; padding:6px 4px; }
 #rules figure.coin canvas.sym { width:52px; height:52px; }
 #rules figure.coin figcaption { font-weight:800; font-size:14px; font-variant-numeric:tabular-nums; }
+#rules .rulesLogo { display:block; width:auto; height:auto; max-width:min(100%,340px); max-height:22vh; margin:4px auto 0; }

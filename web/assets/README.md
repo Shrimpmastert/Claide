@@ -29,16 +29,12 @@ screens. The sizes below are 2× and give sharp results.
 | `backgrounds/sky_super.png` | 1200×220 | **Filled.** Same scene as golden sunset (Super Free Digs) |
 | `surface/grass.png` | 1200×60 | **Filled.** Horizontally tileable grass strip; bottom edge is the soil line |
 | `surface/bush_1.png` … `bush_3.png`, `rock_1.png`, `rock_2.png` | trimmed, ≤160 tall | **Filled.** Surface props (bush_3 is a bush with rocks) |
-| `backgrounds/zone_topsoil.png` | 1200×400 | Rock band behind layers 1–2 |
-| `backgrounds/zone_stone.png` | 1200×400 | Rock band behind layers 3–4 |
-| `backgrounds/zone_deep.png` | 1200×400 | Rock band behind layers 5–6 |
 | `cells/<zone>_1.png` … `_6.png` | 200×200 | **Filled.** Covered tile variants per zone (`topsoil`, `stone`, `deep`), tile 188px wide centred on a transparent square, dark outline kept |
 | `cells/break_<zone>_1.png` … `_5.png` | 200×200 | **Filled.** Break stages per zone: light cracks, heavy cracks, crumbling, rubble pile, scattered rubble. Same centre and scale as the covered tile (stages 4–5 shrunk up to ~16% so the rubble fits) |
 | `fx/dust_1.png` … `dust_3.png` | ~128 wide | **Filled.** Dust puffs |
 | `fx/debris_topsoil.png`, `debris_stone.png`, `debris_deep.png` | ~64 | **Filled.** One chunk per zone |
 | `fx/sparkle_1.png`, `sparkle_2.png` | 96×96 | **Filled.** Purple glowing star |
 | `fx/streak.png` | 200×101 | **Filled.** Purple glowing streak |
-| `cells/cell_covered.png` | 200×168 | Cell that hasn't been dug (semi-transparent lets the zone show through) |
 | `cells/cell_open.png` | 200×168 | Dug-out cell behind a revealed symbol |
 | `ui/logo.png` | 960×675 | **Filled.** "GOBLIN DIG" logo, trimmed, transparent. Master `art/logo/logo_full.png` |
 | `ui/favicon.png` | 64×64 | **Filled.** Browser tab icon: goblin head + helmet (512px master `art/goblin/favicon_512.png`) |

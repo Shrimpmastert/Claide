@@ -96,6 +96,12 @@ async function rules(p, label) {
   await shot(p, `${label}_rules`);
   await p.click('#rules .close');
 }
+// Tile art on disk vs. what the page loaded (canvas data-tiles / data-break-frames).
+const ZONES = ['topsoil', 'stone', 'deep'];
+const onDisk = names => names.filter(n => fs.existsSync(path.join(ROOT, 'assets', 'cells', `${n}.png`))).length;
+const tilesOnDisk = () => onDisk(ZONES.flatMap(z => [1, 2, 3, 4, 5, 6].map(i => `${z}_${i}`)));
+const breaksOnDisk = () => ZONES.filter(z => onDisk([1, 2, 3, 4, 5].map(i => `break_${z}_${i}`)) === 5).length * 5;
+const artCounts = p => p.evaluate(() => { const d = document.getElementById('board').dataset; return [Number(d.tiles), Number(d.breakFrames)]; });
 const fs_paytable = () => fs.readFileSync(path.join(ROOT, 'data', 'paytable.json'), 'utf8');
 // Sym of every coin collected in a book (any format).
 const collectedSyms = b => b.events.flatMap(e => (e.type === 'dig' ? e.collected.map(c => c.symbol) : []));
@@ -109,6 +115,9 @@ async function buy(p, which, opts) {
 
 async function demo(browser, base) {
   const p = await openPage(browser, `${base}/`, 'demo');
+  await shot(p, 'demo_loader');
+  const logo = await p.evaluate(() => { const i = document.querySelector('#loader img.logo'); return i ? [i.naturalWidth, Math.round(i.getBoundingClientRect().width)] : null; });
+  check(true, `demo: loader logo ${logo ? `${logo[0]}px art shown ${logo[1]}px wide` : 'missing, text title shown'}`);
   await enter(p);
   await shot(p, 'demo_idle');
   for (const c of [0, 4, 1]) { await clickCol(p, c); await finish(p); }
@@ -134,6 +143,8 @@ async function rgs(browser, base) {
   const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'rgs');
   await enter(p);
   await shot(p, 'rgs_idle');
+  const [tiles, frames] = await artCounts(p), [tDisk, fDisk] = [tilesOnDisk(), breaksOnDisk()];
+  check(tiles === tDisk && frames === fDisk, `rgs: tile variants loaded ${tiles}/${tDisk} on disk, break frames ${frames}/${fDisk}`);
   for (const c of [3, 0, 4, 2]) { await clickCol(p, c); await finish(p); }
   check(true, 'rgs: picked tunnels 4, 1, 5, 3 and played');
   await shot(p, 'rgs_after_round');
@@ -147,9 +158,22 @@ async function rgs(browser, base) {
   await p.uncheck('#turbo');
   await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, coinBook.id]);
   await clickCol(p, 2);
-  await p.waitForTimeout(1500); await shot(p, 'rgs_digging');
+  const brk = await p.waitForSelector('#board[data-breaking]', { timeout: 15000 }).then(() => true, () => false);
+  if (brk) { await p.waitForTimeout(90); await shot(p, 'rgs_break'); }
+  check(brk, 'rgs: cell break animation seen');
+  await p.waitForTimeout(1200); await shot(p, 'rgs_digging');
   await p.waitForTimeout(900); await shot(p, 'rgs_digging2');
   await finish(p);
+  // Deep-vein break: a book whose goblin digs into layer 5 or 6.
+  const deepBook = list0.find(b => b.events.some(e => e.type === 'dig' && e.to >= 5));
+  if (deepBook) {
+    await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, deepBook.id]);
+    await clickCol(p, 1);
+    const deep = await p.waitForSelector('#board[data-breaking=deep]', { timeout: 60000 }).then(() => true, () => false);
+    if (deep) { await p.waitForTimeout(110); await shot(p, 'rgs_break_deep'); }
+    check(deep, `rgs: deep-vein break seen (book ${deepBook.id})`);
+    await finish(p);
+  } else check(true, 'rgs: deep-vein break skipped (no base book digs that deep)');
   await p.check('#turbo');
 
   // The 10000x coin celebration, if any sample book collects one.
@@ -236,11 +260,16 @@ async function noArt(browser, base) {
   const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'noart', { noArt: true });
   await enter(p, { turbo: false });
   await shot(p, 'noart_idle');
+  const [tiles, frames] = await artCounts(p);
+  check(tiles === 0 && frames === 0, `noart: drawn tiles used (${tiles} tile / ${frames} break images loaded)`);
   const list = JSON.parse(fs.readFileSync(path.join(BOOKS, 'base.json')));
   const b = list.find(b => b.events.some(e => e.type === 'merge')) || list[0];
   await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, b.id]);
   await clickCol(p, 1);
-  await p.waitForTimeout(1500); await shot(p, 'noart_digging');
+  if (await p.waitForSelector('#board[data-breaking]', { timeout: 15000 }).then(() => true, () => false)) {
+    await p.waitForTimeout(120); await shot(p, 'noart_break');
+  }
+  await p.waitForTimeout(1200); await shot(p, 'noart_digging');
   await finish(p);
   await p.check('#turbo');
   await clickCol(p, 3); await finish(p);

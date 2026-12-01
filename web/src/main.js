@@ -1,15 +1,23 @@
 // Goblin Tunnels front end: draws the mine and plays back book events.
 import { createClient, eventsOf, API_MULT, launch } from './rgs.js';
 import { t, setLanguage, setCurrency, formatMoney } from './text.js';
-import { loadAll, drawImg, fillImg, img, IMAGES, play as sfx, playMusic, setMuted, isMuted } from './assets.js';
+import { loadAll, drawImg, fillImg, img, IMAGES, TILE_VARIANTS, BREAK_FRAMES, play as sfx, playMusic, setMuted, isMuted } from './assets.js';
 
 const TUNNELS = 5, LAYERS = 6;
 const W = 600, TOP = 110, ROW = 100, H = TOP + 6 * ROW, COLW = W / TUNNELS;
+// Mine zones. gap = dark colour between tiles; fill/light/dark/edge = drawn tile
+// fallback; debris = chunk colours when the debris sprite is missing.
 const ZONES = [
-  { from: 1, to: 2, name: 'TOPSOIL', color: '#5b3a22', img: 'zone_topsoil' },
-  { from: 3, to: 4, name: 'STONE', color: '#4a4440', img: 'zone_stone' },
-  { from: 5, to: 6, name: 'DEEP VEIN', color: '#2d2438', img: 'zone_deep' },
+  { key: 'topsoil', from: 1, to: 2, gap: '#1e1009', fill: '#b5672c', light: '#d98a45', dark: '#7a4019', edge: '#3a1d0b',
+    debris: ['#a8622c', '#7a4019', '#d98a45', '#4a2810'] },
+  { key: 'stone', from: 3, to: 4, gap: '#121214', fill: '#77736f', light: '#9a958f', dark: '#504c49', edge: '#222022',
+    debris: ['#8a857f', '#5d5955', '#b0aaa2', '#3a3836'] },
+  { key: 'deep', from: 5, to: 6, gap: '#0d0816', fill: '#4b2f6e', light: '#6c4796', dark: '#2e1a47', edge: '#140a22', crack: '#d58cff',
+    debris: ['#4b2f6e', '#2e1a47', '#8a5cc0', '#d58cff'] },
 ];
+const zoneOf = layer => ZONES.find(z => layer >= z.from && layer <= z.to) || ZONES[ZONES.length - 1];
+const GAP = 3;                                     // half the dark gap between tiles
+const BREAK_MS = 70;                               // per break frame (divided by turbo speed)
 const PICK_MS = { normal: 3000, turbo: 1000 };   // Goblin Frenzy pick countdown
 
 const $ = id => document.getElementById(id);
@@ -25,6 +33,9 @@ const state = {
   flyers: [],             // collected coins popping out {sym, x, y, s, a}
   particles: [],          // {x, y, vx, vy, life, max, color, r}
   streaks: [],            // smashed-wall streaks {x1, g, y, a}
+  glows: [],              // deep-vein break streaks {x, y, w, h, rot, a}
+  breaks: new Map(),      // `${tunnel}:${layer}` -> {start, ms} cell breaking right now
+  tileSeed: (Math.random() * 2 ** 32) >>> 0,   // tile variant shuffle, new every round
   smashed: new Set(),     // `${wallColumn}:${layer}` walls broken this dig
   shake: 0,
   mineMult: 1,
@@ -249,38 +260,44 @@ function draw(dt) {
     sky.addColorStop(0, state.super ? '#6b4a00' : state.freeSpins ? '#3b1f5c' : '#2a3a52'); sky.addColorStop(1, '#6b4a2a');
     ctx.fillStyle = sky; ctx.fillRect(-20, -20, W + 40, TOP + 20);
     rect(-20, TOP - 8, W + 40, 8, '#3f7a2c');
+    // without sky art, dress the surface with loose bushes/rocks if they exist
+    for (const [k, x, w, h] of SURFACE_PROPS) drawImg(ctx, k, x, TOP - 8 - h / 2, w, h);
   }
-  // zones
-  for (const z of ZONES) {
-    if (!fillImg(ctx, z.img, 0, TOP + (z.from - 1) * ROW, W, (z.to - z.from + 1) * ROW))
-      rect(-20, TOP + (z.from - 1) * ROW, W + 40, (z.to - z.from + 1) * ROW + (z.to === LAYERS ? 20 : 0), z.color);
-    ctx.save(); ctx.globalAlpha = 0.35; label(z.name, W - 44, TOP + (z.from - 1) * ROW + 12, '#fff', 10, 700); ctx.restore();
-  }
+  // mine: dark gaps per zone behind the tiles
+  for (const z of ZONES) rect(-20, TOP + (z.from - 1) * ROW, W + 40, (z.to - z.from + 1) * ROW + (z.to === LAYERS ? 20 : 0), z.gap);
+  const now = performance.now();
   // tunnels & cells
   for (let t = 0; t < TUNNELS; t++) {
     const x = t * COLW;
-    if (t) for (let l = 1; l <= LAYERS; l++) {             // walls, with holes where goblins smashed through
-      const y = TOP + (l - 1) * ROW;
-      if (!state.smashed.has(`${t}:${l}`)) rect(x - 1, y, 2, ROW, 'rgba(0,0,0,.35)');
-      else { rect(x - 1, y, 2, ROW * 0.25, 'rgba(0,0,0,.35)'); rect(x - 1, y + ROW * 0.75, 2, ROW * 0.25, 'rgba(0,0,0,.35)'); circle(x - 3, y + ROW * 0.78, 4, '#6d6661'); circle(x + 4, y + ROW * 0.8, 3, '#7d7873'); }
-    }
     for (let l = 1; l <= LAYERS; l++) {
-      const [cx, cy] = cellCenter(t, l);
-      const open = state.dug[t] >= l;
-      if (open) {
-        if (!fillImg(ctx, 'cell_open', x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16)) { ctx.fillStyle = 'rgba(0,0,0,.45)'; roundRect(x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16, 12); }
-        const raw = state.board?.[t][l - 1], sym = raw === 'mystery' && state.mystery ? state.mystery : raw;
-        if (sym && !state.collected?.has(`${t}:${l}`)) {
+      const [cx, cy] = cellCenter(t, l), key = `${t}:${l}`;
+      const raw = state.board?.[t][l - 1];
+      if (state.dug[t] >= l) {
+        drawOpen(t, l);
+        const sym = raw === 'mystery' && state.mystery ? state.mystery : raw;
+        if (sym && !state.collected?.has(key)) {
           const gold = coinX(sym) != null && coinTier(sym) === 'gold';
           if (gold) drawGoldGlow(cx, cy, t * 7 + l);
           drawSymbol(sym, cx, cy);
           if (gold) drawSparkles(cx, cy, t * 7 + l);
         }
+      } else if (state.breaks.has(key)) {
+        drawBreak(t, l, state.breaks.get(key), now);
       } else {
-        if (!fillImg(ctx, 'cell_covered', x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16)) { ctx.fillStyle = 'rgba(255,255,255,.04)'; roundRect(x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16, 12); }
-        if (state.board?.[t][l - 1] === 'mystery') { ctx.save(); ctx.globalAlpha = .55; drawSymbol('mystery', cx, cy, .8); ctx.restore(); }
+        drawTile(t, l);
+        if (raw === 'mystery') drawMysteryHint(cx, cy, t * 7 + l, now);
       }
     }
+    if (t) for (let l = 1; l <= LAYERS; l++) {             // walls, with holes where goblins smashed through
+      const y = TOP + (l - 1) * ROW;
+      if (!state.smashed.has(`${t}:${l}`)) rect(x - 1, y, 2, ROW, 'rgba(0,0,0,.35)');
+      else { rect(x - 1, y, 2, ROW * 0.25, 'rgba(0,0,0,.35)'); rect(x - 1, y + ROW * 0.75, 2, ROW * 0.25, 'rgba(0,0,0,.35)'); circle(x - 3, y + ROW * 0.78, 4, '#6d6661'); circle(x + 4, y + ROW * 0.8, 3, '#7d7873'); }
+    }
+  }
+  if (!tileArt()) for (const z of ZONES) { ctx.save(); ctx.globalAlpha = 0.35; label(t(`zone.${z.key}`), W - 44, TOP + (z.from - 1) * ROW + 14, '#fff', 10, 700); ctx.restore(); }
+  // grass strip over the seam between the surface and the mine
+  if (img.grass) { const gh = W * img.grass.naturalHeight / img.grass.naturalWidth; ctx.drawImage(img.grass, 0, TOP - gh * 0.72, W, gh); }
+  for (let t = 0; t < TUNNELS; t++) {
     // surface item
     const s = state.surface[t];
     if (s.kind === 'map' && !state.goblins.some(g => g.tunnel === t && g.y > TOP)) {
@@ -306,11 +323,32 @@ function draw(dt) {
   for (const g of state.goblins) drawGoblin(state.pick ? { ...g, alpha: 0.35, player: false } : g);
   // collected coins popping out of the ground
   for (const f of state.flyers) { ctx.save(); ctx.globalAlpha = Math.max(0, f.a); drawSymbol(f.sym, f.x, f.y, f.s); ctx.restore(); }
+  // deep-vein break streaks
+  for (const gl of state.glows) {
+    ctx.save(); ctx.globalAlpha = Math.max(0, gl.a); ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(gl.x, gl.y); ctx.rotate(gl.rot);
+    if (img.streak) { const sh = gl.w * img.streak.naturalHeight / img.streak.naturalWidth; ctx.drawImage(img.streak, -gl.w / 2, -sh / 2, gl.w, sh); }
+    else {
+      const grd = ctx.createLinearGradient(-gl.w / 2, 0, gl.w / 2, 0);
+      grd.addColorStop(0, 'rgba(160,80,255,0)'); grd.addColorStop(0.5, 'rgba(230,170,255,.9)'); grd.addColorStop(1, 'rgba(160,80,255,0)');
+      ctx.fillStyle = grd; ctx.fillRect(-gl.w / 2, -gl.h / 4, gl.w, gl.h / 2);
+    }
+    ctx.restore();
+  }
   // particles
   for (const p of state.particles) {
-    p.life -= dt; p.x += p.vx * dt / 1000; p.y += p.vy * dt / 1000; p.vy += 900 * dt / 1000;
-    ctx.save(); ctx.globalAlpha = Math.max(0, p.life / p.max);
-    if (p.star) star(p.x, p.y, p.r * 2, p.color); else circle(p.x, p.y, p.r, p.color);
+    p.life -= dt; p.x += p.vx * dt / 1000; p.y += p.vy * dt / 1000; p.vy += (p.grav ?? 900) * dt / 1000;
+    if (p.vr) p.rot += p.vr * dt / 1000;
+    const k = Math.max(0, p.life / p.max);
+    ctx.save(); ctx.globalAlpha = k;
+    if (p.puff) {
+      const r = p.r * (1 + 0.8 * (1 - k));
+      ctx.globalAlpha = k * 0.6;
+      if (p.puff === 'dust_fallback') circle(p.x, p.y, r * 0.6, 'rgba(190,170,145,.28)');
+      else { ctx.translate(p.x, p.y); ctx.rotate(p.rot); drawImg(ctx, p.puff, 0, 0, r * 2, r * 2); }
+    } else if (p.sprite) { ctx.translate(p.x, p.y); ctx.rotate(p.rot); drawImg(ctx, p.sprite, 0, 0, p.r * 2, p.r * 2); }
+    else if (p.star) drawStar(p.x, p.y, p.r * 2, p.color, p.tone, p.i);
+    else circle(p.x, p.y, p.r, p.color);
     ctx.restore();
   }
   state.particles = state.particles.filter(p => p.life > 0);
@@ -331,6 +369,116 @@ function draw(dt) {
 function star(x, y, r, c) {
   poly([[x, y - r], [x + r * 0.22, y - r * 0.22], [x + r, y], [x + r * 0.22, y + r * 0.22], [x, y + r], [x - r * 0.22, y + r * 0.22], [x - r, y], [x - r * 0.22, y - r * 0.22]], c);
 }
+// Twinkle star: the fx sparkle sprite when loaded (tinted gold for gold coins), else drawn.
+const tinted = {};
+function sparkleSprite(tone = 'gold', i = 0) {
+  const key = img[`sparkle_${1 + (i & 1)}`] ? `sparkle_${1 + (i & 1)}` : img.sparkle_1 ? 'sparkle_1' : img.sparkle_2 ? 'sparkle_2' : null;
+  if (!key) return null;
+  if (tone !== 'gold') return img[key];
+  if (!tinted[key]) {
+    const im = img[key], c = document.createElement('canvas');
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(255,214,90,.8)'; x.fillRect(0, 0, c.width, c.height);
+    tinted[key] = c;
+  }
+  return tinted[key];
+}
+function drawStar(x, y, r, color, tone = 'gold', i = 0) {
+  const sp = sparkleSprite(tone, i);
+  if (sp) ctx.drawImage(sp, x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2);
+  else star(x, y, r, color);
+}
+
+// ---------- mine tiles ----------
+// Covered cells show one of the zone's tile variants, picked by a hash of the cell
+// and the round's seed (stable within a round, reshuffled every round).
+const tileKeys = {}, breakKeys = {};              // zone -> loaded variant / break-frame keys
+const tileArt = () => ZONES.some(z => tileKeys[z.key]?.length);
+function indexArt() {
+  for (const z of ZONES) {
+    tileKeys[z.key] = Array.from({ length: TILE_VARIANTS }, (_, i) => `${z.key}_${i + 1}`).filter(k => img[k]);
+    const frames = Array.from({ length: BREAK_FRAMES }, (_, i) => `break_${z.key}_${i + 1}`);
+    breakKeys[z.key] = frames.every(k => img[k]) ? frames : [];
+  }
+  canvas.dataset.tiles = ZONES.reduce((n, z) => n + tileKeys[z.key].length, 0);
+  canvas.dataset.breakFrames = ZONES.reduce((n, z) => n + breakKeys[z.key].length, 0);
+}
+function cellHash(t, l) {
+  let h = (state.tileSeed ^ Math.imul(t + 1, 0x9e3779b1) ^ Math.imul(l + 7, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d); h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+const tileRect = (t, l) => [t * COLW + GAP, TOP + (l - 1) * ROW + GAP, COLW - 2 * GAP, ROW - 2 * GAP];
+function drawTile(t, l) {
+  const z = zoneOf(l), h = cellHash(t, l), [x, y, w, ht] = tileRect(t, l), keys = tileKeys[z.key] || [];
+  if (keys.length) ctx.drawImage(img[keys[h % keys.length]], x, y, w, ht);
+  else drawTileFallback(z, h, x, y, w, ht);
+}
+function drawTileFallback(z, h, x, y, w, ht) {
+  ctx.fillStyle = z.edge; roundRect(x, y, w, ht, 12);
+  ctx.fillStyle = z.fill; roundRect(x + 3, y + 3, w - 6, ht - 6, 10);
+  ctx.fillStyle = z.light; roundRect(x + 8, y + 6, w - 16 - (h & 15), 7, 4);
+  ctx.fillStyle = z.dark; roundRect(x + 8 + ((h >> 4) & 15), y + ht - 13, w - 24, 7, 4);
+  for (let i = 0; i < 3; i++) {
+    const r = (h >>> (i * 9 + 3)) & 511;
+    circle(x + 18 + (r % 9) / 8 * (w - 36), y + 24 + ((r >> 4) % 6) / 5 * (ht - 48), 3 + (r & 3), i % 2 ? z.dark : z.light);
+  }
+  if (z.crack) {
+    const s = h & 1 ? 1 : -1;
+    ctx.save(); ctx.strokeStyle = z.crack; ctx.shadowColor = z.crack; ctx.shadowBlur = 8; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x + w * 0.2, y + ht * (0.5 - 0.2 * s)); ctx.lineTo(x + w * 0.42, y + ht * 0.5);
+    ctx.lineTo(x + w * 0.58, y + ht * (0.5 + 0.12 * s)); ctx.lineTo(x + w * 0.8, y + ht * (0.5 + 0.25 * s)); ctx.stroke(); ctx.restore();
+  }
+}
+function drawOpen(t, l) {
+  const z = zoneOf(l), [x, y, w, ht] = tileRect(t, l);
+  if (fillImg(ctx, 'cell_open', x, y, w, ht)) return;
+  const g = ctx.createRadialGradient(x + w / 2, y + ht / 2, 8, x + w / 2, y + ht / 2, w * 0.62);
+  g.addColorStop(0, z.dark); g.addColorStop(1, z.edge);
+  ctx.fillStyle = g; roundRect(x, y, w, ht, 12);
+}
+// One break frame over the open hole; drawn cracks/rubble when the frames are missing.
+function drawBreak(t, l, b, now) {
+  const z = zoneOf(l), [x, y, w, ht] = tileRect(t, l), f = Math.min(BREAK_FRAMES - 1, Math.floor((now - b.start) / b.ms));
+  drawOpen(t, l);
+  const keys = breakKeys[z.key] || [];
+  if (keys.length) { ctx.drawImage(img[keys[f]], x, y, w, ht); return; }
+  const h = cellHash(t, l);
+  if (f < 2) {
+    drawTile(t, l);
+    ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+    for (let i = 0; i <= f + 1; i++) {
+      const a = (h >>> (i * 5)) % 628 / 100;
+      ctx.beginPath(); ctx.moveTo(x + w / 2, y + ht / 2);
+      ctx.lineTo(x + w / 2 + Math.cos(a) * w * 0.22, y + ht / 2 + Math.sin(a) * ht * 0.2);
+      ctx.lineTo(x + w / 2 + Math.cos(a + 0.4) * w * 0.42, y + ht / 2 + Math.sin(a + 0.4) * ht * 0.42); ctx.stroke();
+    }
+    ctx.restore();
+  } else {                                           // crumbling -> rubble -> scattered rubble
+    const k = (f - 2) / (BREAK_FRAMES - 3 || 1), n = 7 - Math.round(k * 3);
+    for (let i = 0; i < n; i++) {
+      const r = (h >>> (i * 4)) & 255, s = (16 - k * 7) * (0.7 + (r & 7) / 14);
+      const px = x + 12 + (r % 11) / 10 * (w - 24), py = y + ht - 14 - k * 4 - ((r >> 4) & 7) / 7 * (ht * 0.5) * (1 - k);
+      ctx.save(); ctx.translate(px, py); ctx.rotate(r);
+      rect(-s / 2, -s / 2, s, s, z.edge); rect(-s / 2 + 2, -s / 2 + 2, s - 4, s - 4, i % 2 ? z.fill : z.dark); ctx.restore();
+    }
+  }
+}
+// Covered Mystery Ore: a faint pulsing purple glow and "?" through the tile.
+function drawMysteryHint(x, y, seed, now) {
+  const pulse = 0.5 + 0.5 * Math.sin(now / 320 + seed);
+  const g = ctx.createRadialGradient(x, y, 6, x, y, 46);
+  g.addColorStop(0, `rgba(190,110,255,${0.35 + 0.25 * pulse})`); g.addColorStop(1, 'rgba(190,110,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(x - 50, y - 46, 100, 92);
+  ctx.save(); ctx.globalAlpha = 0.5 + 0.15 * pulse; drawSymbol('mystery', x, y, 0.8); ctx.restore();
+  const ph = (now / 900 + seed * 0.37) % 1;
+  ctx.save(); ctx.globalAlpha = Math.sin(ph * Math.PI);
+  drawStar(x + 30 * Math.cos(seed), y - 22 + 8 * Math.sin(seed), 5, '#f3dcff', 'purple', seed);
+  ctx.restore();
+}
+const SURFACE_PROPS = [['bush_1', 40, 70, 46], ['surface_rock_1', 150, 44, 28], ['bush_2', 330, 64, 42], ['surface_rock_2', 455, 40, 26], ['bush_3', 560, 66, 44]];
+
 // Gold coins glow and twinkle while they sit revealed in the ground.
 function drawGoldGlow(x, y, seed) {
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260 + seed);
@@ -344,7 +492,7 @@ function drawSparkles(x, y, seed) {
     const ph = (now / 700 + i / 3 + seed * 0.13) % 1, a = Math.sin(ph * Math.PI);
     const ang = seed * 2.1 + i * 2.1, d = 22 + 10 * ((i * 37 + seed * 11) % 7) / 7;
     ctx.save(); ctx.globalAlpha = a; ctx.shadowColor = '#fff7c2'; ctx.shadowBlur = 8;
-    star(x + Math.cos(ang) * d * 1.2, y + Math.sin(ang) * d * 0.9, 4 + 5 * a, '#fffbe0'); ctx.restore();
+    drawStar(x + Math.cos(ang) * d * 1.2, y + Math.sin(ang) * d * 0.9, 4 + 5 * a, '#fffbe0', 'gold', i); ctx.restore();
   }
 }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill(); }
@@ -379,21 +527,59 @@ function burst(x, y, n = 14, colors = ['#ffd766', '#f2b632', '#fff7c2'], power =
     state.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - power * 0.6, life, max: life, r: 2 + Math.random() * 3, color: colors[i % colors.length] });
   }
 }
-function sparkle(x, y, n = 12) {
+function sparkle(x, y, n = 12, tone = 'gold') {
   if (speed > 10) return;
+  const colors = tone === 'gold' ? ['#ffd766', '#fffbe0'] : ['#d58cff', '#f3dcff'];
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 120, life = 500 + Math.random() * 500;
-    state.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 220, life, max: life, r: 2 + Math.random() * 2.5, color: i % 2 ? '#fffbe0' : '#ffd766', star: true });
+    state.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 220, life, max: life, r: 2 + Math.random() * 2.5, color: colors[i % 2], star: true, tone, i });
   }
 }
 // Pickaxe swing: lean back, strike forward, dirt flies from the strike point.
-async function swing(g, ms = 210) {
+async function swing(g, ms = 210, onStrike = null) {
   g.rot = g.rot || 0;
   await tween(g, { rot: -0.2 }, ms * 0.45);
   await tween(g, { rot: 0.16 }, ms * 0.25);
   const dir = g.face < 0 ? -1 : 1;
-  burst(g.x + dir * gobH(g.size) * 0.3, g.y + FEET - 2, 7, ['#7a5234', '#5b3a22', '#a87b4f', '#3f2a1a'], 150);
+  if (onStrike) onStrike();
+  else burst(g.x + dir * gobH(g.size) * 0.3, g.y + FEET - 2, 7, ['#7a5234', '#5b3a22', '#a87b4f', '#3f2a1a'], 150);
   await tween(g, { rot: 0 }, ms * 0.3);
+}
+// A goblin breaks into a cell: the zone's break frames play over the open hole,
+// debris chunks fly and dust puffs; deep-vein cells add purple sparkles and a glow
+// streak. Resolves when the last frame has shown (the cell is then drawn open).
+function breakCell(t, l) {
+  if (speed > 10) return Promise.resolve();             // fast-forwarding a resume
+  const key = `${t}:${l}`, z = zoneOf(l), [cx, cy] = cellCenter(t, l);
+  const b = { start: performance.now(), ms: BREAK_MS / speed };
+  state.breaks.set(key, b); canvas.dataset.breaking = z.key;
+  debris(cx, cy, z); dust(cx, cy + 28);
+  if (z.key === 'deep') {
+    sparkle(cx, cy, 10, 'purple');
+    const gl = { x: cx, y: cy, w: COLW * 1.5, h: 34, rot: (Math.random() - 0.5) * 0.7, a: 1 }; state.glows.push(gl);
+    tween(gl, { a: 0 }, BREAK_MS * BREAK_FRAMES + 250).then(() => state.glows.splice(state.glows.indexOf(gl), 1));
+  }
+  return new Promise(res => setTimeout(() => {
+    state.breaks.delete(key);
+    if (!state.breaks.size) delete canvas.dataset.breaking;
+    res();
+  }, b.ms * BREAK_FRAMES));
+}
+function debris(x, y, z) {
+  const sprite = img[`debris_${z.key}`] ? `debris_${z.key}` : null;
+  for (let i = 0; i < 9; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, v = 180 + Math.random() * 220, life = 450 + Math.random() * 350;
+    state.particles.push({ x: x + (Math.random() - 0.5) * 50, y: y + (Math.random() - 0.5) * 30, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+      life, max: life, r: sprite ? 6 + Math.random() * 6 : 2.5 + Math.random() * 3.5, color: z.debris[i % z.debris.length],
+      sprite, rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 14 });
+  }
+}
+function dust(x, y) {
+  for (let i = 0; i < 3; i++) {
+    const life = 520 + Math.random() * 260, key = `dust_${1 + i}`;
+    state.particles.push({ x: x + (i - 1) * 26, y: y + Math.random() * 10, vx: (i - 1) * 30, vy: -25 - Math.random() * 20, grav: 0,
+      life, max: life, r: 14 + Math.random() * 6, puff: img[key] ? key : 'dust_fallback', rot: Math.random() * 6.3 });
+  }
 }
 // Collected coin pops out of its cell, grows and fades.
 function flyCoin(sym, x, y) {
@@ -458,7 +644,8 @@ const handlers = {
   async reveal(e) {
     state.board = e.board; state.surface = e.surface; state.dug = Array(TUNNELS).fill(0);
     state.collected = new Set(); state.goblins = []; state.mystery = null; state.goldShown = false;
-    state.smashed = new Set(); state.streaks = [];
+    state.smashed = new Set(); state.streaks = []; state.glows = []; state.breaks = new Map();
+    state.tileSeed = (Math.random() * 2 ** 32) >>> 0;           // new tile look every round
     if (e.mysterySpin) { sfx('mystery'); shake(10); await banner(t('mysterySpin'), 1300); }
     const drops = [];
     let k = 0;
@@ -487,7 +674,9 @@ const handlers = {
       const raw = state.board[e.tunnel][l - 1], sym = raw === 'mystery' && state.mystery ? state.mystery : raw;
       const isBoulder = raw === 'boulder';
       sfx(isBoulder ? 'boulder' : 'dig', 0.5);
-      await swing(g, isBoulder ? 300 : 210);               // strike opens the cell below
+      let broken = null;                                   // strike breaks the cell below
+      await swing(g, isBoulder ? 300 : 210, () => { broken = breakCell(e.tunnel, l); });
+      await broken;
       state.dug[e.tunnel] = l;
       g.power = Math.max(0, (g.power ?? 0) - (isBoulder ? 2 : 1));
       const gold = values.has(l) && coinX(sym) != null && coinTier(sym) === 'gold';
@@ -515,6 +704,8 @@ const handlers = {
   },
   async mysteryReveal(e) {
     state.mystery = e.symbol; sfx('mystery');
+    for (let tn = 0; tn < TUNNELS; tn++) for (let l = 1; l <= (state.dug[tn] || 0); l++)
+      if (state.board?.[tn][l - 1] === 'mystery') sparkle(...cellCenter(tn, l), 10, 'purple');
     const x = coinX(e.symbol);
     await banner(t('mysteryOre', { symbol: x != null ? t('coinName', { x: fmtX(x) }) : e.symbol.toUpperCase() }), 900);
   },
@@ -540,7 +731,7 @@ const handlers = {
     b.player = b.player || a.player;
     b.size = e.size; b.mult = e.multiplier; b.haul = e.haul; b.power = e.bonusPower;
     delete canvas.dataset.merge;
-    shake(8 + e.size * 3); burst(b.x, b.y, 18 + e.size * 6, ['#ff7a8a', '#ffd766', '#fff']);
+    shake(8 + e.size * 3); burst(b.x, b.y, 18 + e.size * 6, ['#ff7a8a', '#ffd766', '#fff']); sparkle(b.x, b.y, 8 + e.size * 2, 'purple');
     popup(t('merge', { mult: e.multiplier }), b.x, b.y - 40, '#ff7a8a', 24 + e.size * 3, 1100);
     await wait(380);
   },
@@ -673,7 +864,7 @@ function buildRules() {
   const row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
   const modeName = { base: t('dig'), ante: t('ante'), feature: t('feature'), bonus: t('buyBonus'), super: t('buySuper') };
   const list = obj => Object.entries(obj).map(([k, v]) => [k, v]);
-  $('rulesBody').innerHTML = `
+  $('rulesBody').innerHTML = `${img.logo ? `<img class="rulesLogo" src="assets/${IMAGES.logo}" alt="">` : ''}
     <h3>How it plays</h3>
     <p>Pick one of the ${p.tunnels} tunnels: tap it, or press 1–${p.tunnels}. ${t('dig')} digs your last tunnel again.
     Your goblin (marked ${t('you')}) drops there; helper goblins may drop into the other tunnels.
@@ -730,6 +921,7 @@ async function init() {
   lock(true);
   const bar = $('loadBar');
   await loadAll(p => { bar.style.width = `${Math.round(p * 100)}%`; });
+  indexArt();
   if (img.page_bg) document.body.style.setProperty('--page-bg', `url(assets/${IMAGES.page_bg})`);
   loop();
 

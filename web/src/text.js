@@ -31,6 +31,7 @@ const EN = {
   rulesCoins: 'Treasure coins (x {stake})',
   rulesCoinsText: 'Every coin a goblin digs up adds its value to that goblin\'s haul. Mystery Ore turns into one of these coins.',
   tier: { bronze: 'Bronze', silver: 'Silver', gold: 'Gold' },
+  zone: { topsoil: 'TOPSOIL', stone: 'STONE', deep: 'DEEP VEIN' },
   errors: {
     ERR_IPB: 'Not enough balance for this play.',
     ERR_IS: 'Your session has expired. Please reload the game.',

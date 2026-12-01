@@ -4,6 +4,18 @@
 // images are scaled to fit their slot, keeping their aspect ratio.
 // See web/assets/README.md for the full list with sizes.
 
+// Mine zones, top to bottom. Each has covered-tile variants and break frames.
+export const ZONE_KEYS = ['topsoil', 'stone', 'deep'];
+export const TILE_VARIANTS = 6, BREAK_FRAMES = 5;
+function tileSlots() {
+  const out = {};
+  for (const z of ZONE_KEYS) {
+    for (let i = 1; i <= TILE_VARIANTS; i++) out[`${z}_${i}`] = `cells/${z}_${i}.png`;
+    for (let i = 1; i <= BREAK_FRAMES; i++) out[`break_${z}_${i}`] = `cells/break_${z}_${i}.png`;
+  }
+  return out;
+}
+
 export const IMAGES = {
   // Treasure coins (transparent PNG, square, 256x256). The key is the book
   // symbol; the value (x bet) is in the name. Tiers: bronze 1-10, silver
@@ -41,21 +53,40 @@ export const IMAGES = {
   map: 'surface/map.png',
   map_golden: 'surface/map_golden.png',
 
-  // Backgrounds: the sky/surface strip above the mine (1200x220)
+  // Backgrounds: the sky/surface strip above the mine (1200x220, opaque; the
+  // bottom ~24px is the grass edge meeting the mine)
   sky_base: 'backgrounds/sky_base.png',
   sky_free: 'backgrounds/sky_free.png',
   sky_super: 'backgrounds/sky_super.png',
-  // Zone bands behind the cells (1200x400 each, two layers tall)
-  zone_topsoil: 'backgrounds/zone_topsoil.png',
-  zone_stone: 'backgrounds/zone_stone.png',
-  zone_deep: 'backgrounds/zone_deep.png',
+  // Surface dressing: tileable grass strip drawn along the mine's top edge
+  // (~1200x60), plus bushes/rocks used only when the sky art is missing.
+  grass: 'surface/grass.png',
+  bush_1: 'surface/bush_1.png',
+  bush_2: 'surface/bush_2.png',
+  bush_3: 'surface/bush_3.png',
+  surface_rock_1: 'surface/rock_1.png',
+  surface_rock_2: 'surface/rock_2.png',
 
-  // Cells (square, ~200x200). Covered = still buried, open = dug out.
-  cell_covered: 'cells/cell_covered.png',
+  // Cells (square, 200x200). Covered tiles: <zone>_1..6 (variants picked per
+  // cell, reshuffled per round); break frames: break_<zone>_1..5 (cracks ->
+  // scattered rubble). Open = dug-out cell behind a revealed symbol.
+  ...tileSlots(),
   cell_open: 'cells/cell_open.png',
 
+  // Dig effects: dust puffs, per-zone debris chunks, purple sparkles and a
+  // purple glow streak (deep-vein breaks).
+  dust_1: 'fx/dust_1.png',
+  dust_2: 'fx/dust_2.png',
+  dust_3: 'fx/dust_3.png',
+  debris_topsoil: 'fx/debris_topsoil.png',
+  debris_stone: 'fx/debris_stone.png',
+  debris_deep: 'fx/debris_deep.png',
+  sparkle_1: 'fx/sparkle_1.png',
+  sparkle_2: 'fx/sparkle_2.png',
+  streak: 'fx/streak.png',
+
   // Branding
-  logo: 'ui/logo.png',            // ~800x300, shown on the loading screen and in the rules
+  logo: 'ui/logo.png',            // <=960 wide, transparent; loading screen and top of the rules
   page_bg: 'ui/page_bg.jpg',      // optional full-page background behind everything (1920x1080)
 };
 
