@@ -142,11 +142,19 @@ const circle = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, 
 const rect = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
 const line = (a, b, c, d) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); };
 const poly = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill(); };
-const label = (txt, x, y, c, size = 16, weight = 800) => {
-  ctx.fillStyle = c; ctx.font = `${weight} ${size}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y);
+// Canvas text uses the bundled display font (style.css @font-face); it has one weight,
+// so the weight argument is kept for the system fallback only.
+const FONT = '"Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif';
+let fontReady = false;
+const fontOf = (size, weight) => (fontReady ? `${size}px ${FONT}` : `${weight} ${size}px ${FONT}`);
+const INK = '#1d1410';
+const label = (txt, x, y, c, size = 16, weight = 800, outline = 0) => {
+  ctx.font = fontOf(size, weight); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (outline) { ctx.save(); ctx.shadowColor = 'transparent'; ctx.lineJoin = 'round'; ctx.lineWidth = outline; ctx.strokeStyle = INK; ctx.strokeText(txt, x, y); ctx.restore(); }
+  ctx.fillStyle = c; ctx.fillText(txt, x, y);
 };
 function pill(txt, x, y, bg, fg, size = 12) {
-  ctx.font = `900 ${size}px system-ui, sans-serif`;
+  ctx.font = fontOf(size, 900);
   const w = ctx.measureText(txt).width + 12, h = size + 8;
   ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2) : ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill();
   label(txt, x, y + 1, fg, size, 900);
@@ -241,10 +249,10 @@ function drawColumns() {
   if (state.pick) {
     const left = Math.max(0, state.pick.ms - (now - state.pick.start));
     ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, W, 26);
-    label(`${t('pickTunnel').toUpperCase()} · ${Math.ceil(left / 1000)}`, W / 2, 12, '#ffd766', 16, 900);
+    label(`${t('pickTunnel').toUpperCase()} · ${Math.ceil(left / 1000)}`, W / 2, 13, '#ffd766', 17, 900, 4);
     rect(0, 23, W * left / state.pick.ms, 3, '#ffd766');
   } else {
-    label(t('pickTunnel').toUpperCase(), W / 2, 14, '#ffd766', 16, 900);
+    label(t('pickTunnel').toUpperCase(), W / 2, 16, '#ffd766', 19, 900, 4.5);
   }
   ctx.restore();
 }
@@ -302,12 +310,7 @@ function draw(dt) {
     const s = state.surface[t];
     if (s.kind === 'map' && !state.goblins.some(g => g.tunnel === t && g.y > TOP)) {
       const [mx] = cellCenter(t, 0);
-      const gold = s.golden && state.goldShown;
-      if (drawImg(ctx, gold ? 'map_golden' : 'map', mx, TOP - 46, 64, 52)) continue;
-      if (gold) { ctx.save(); ctx.shadowColor = '#ffd766'; ctx.shadowBlur = 24; rect(mx - 26, TOP - 62, 52, 40, '#ffd766'); ctx.restore(); }
-      rect(mx - 26, TOP - 62, 52, 40, gold ? '#f2c94c' : '#e9d5a1'); ctx.strokeStyle = gold ? '#fff7c2' : '#8a5a2b'; ctx.lineWidth = 2; ctx.strokeRect(mx - 26, TOP - 62, 52, 40);
-      label('✕', mx + 8, TOP - 44, '#c0392b', 18); ctx.setLineDash([3, 3]); line(mx - 18, TOP - 30, mx + 4, TOP - 44); ctx.setLineDash([]);
-      label(gold ? 'GOLDEN' : 'MAP', mx, TOP - 12, gold ? '#ffd766' : '#e9d5a1', 10);
+      drawMap(mx, TOP - 46, s.golden && state.goldShown);
     }
   }
   drawColumns();
@@ -353,17 +356,28 @@ function draw(dt) {
   }
   state.particles = state.particles.filter(p => p.life > 0);
   for (const p of state.popups) {
-    ctx.save(); ctx.globalAlpha = p.a; ctx.shadowColor = '#000'; ctx.shadowBlur = 6;
-    label(p.text, p.x, p.y, p.color || '#ffd766', (p.size || 18) * (p.s ?? 1), 900); ctx.restore();
+    const sz = (p.size || 18) * (p.s ?? 1);
+    ctx.save(); ctx.globalAlpha = p.a; ctx.shadowColor = INK; ctx.shadowOffsetY = Math.max(2, sz * 0.1);
+    label(p.text, p.x, p.y, p.color || '#ffd766', sz, 900, Math.max(3, sz * 0.24)); ctx.restore();
   }
   // Goblin Frenzy HUD
   if (state.freeSpins && !state.pick) {
     const hud = t(state.super ? 'hudSuper' : 'hudFree', state.freeSpins);
-    ctx.save(); ctx.textAlign = 'left'; ctx.fillStyle = state.super ? '#ffd766' : '#e7c9ff'; ctx.font = '900 15px system-ui, sans-serif';
-    ctx.textBaseline = 'middle'; ctx.fillText(hud, 12, 44); ctx.restore();
-    label(t('hudMine', { mult: state.mineMult }), W - 70, 44, '#ffd766', 16);
+    ctx.save(); ctx.textAlign = 'left'; ctx.font = fontOf(17, 900); ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.strokeText(hud, 12, 44);
+    ctx.fillStyle = state.super ? '#ffd766' : '#e7c9ff'; ctx.fillText(hud, 12, 44); ctx.restore();
+    label(t('hudMine', { mult: state.mineMult }), W - 70, 44, '#ffd766', 18, 900, 4);
   }
   ctx.restore();
+}
+// Mine Map scatter centred at (mx, my): surface/map(_golden).png, else a drawn map.
+function drawMap(mx, my, gold = false) {
+  if (drawImg(ctx, gold ? 'map_golden' : 'map', mx, my, 64, 52)) return;
+  const y = my - 16;
+  if (gold) { ctx.save(); ctx.shadowColor = '#ffd766'; ctx.shadowBlur = 24; rect(mx - 26, y, 52, 40, '#ffd766'); ctx.restore(); }
+  rect(mx - 26, y, 52, 40, gold ? '#f2c94c' : '#e9d5a1'); ctx.strokeStyle = gold ? '#fff7c2' : '#8a5a2b'; ctx.lineWidth = 2; ctx.strokeRect(mx - 26, y, 52, 40);
+  label('✕', mx + 8, y + 18, '#c0392b', 18); ctx.setLineDash([3, 3]); line(mx - 18, y + 32, mx + 4, y + 18); ctx.setLineDash([]);
+  label(gold ? 'GOLDEN' : 'MAP', mx, my + 34, gold ? '#ffd766' : '#e9d5a1', 10);
 }
 // Four-point twinkle star.
 function star(x, y, r, c) {
@@ -796,28 +810,94 @@ let paytable = null;
 let spinMode = 'base';   // base | ante | feature
 
 const micro = v => formatMoney(v / API_MULT);
-function setWin(cents) { $('win').textContent = money(cents); }
+function setWin(cents) { $('win').textContent = money(cents); $('winPill').classList.toggle('zero', !cents); }
 function setStatus(s) { $('status').textContent = s || ''; }
 function setBalance(b) { $('balance').textContent = micro(b.amount); }
 function setBet() {
   bet = betLevels[betIndex] / API_MULT;
   const c = m => formatMoney(bet * (modes[m]?.cost ?? 1));
   $('bet').textContent = formatMoney(bet);
+  $('betLevel').style.width = `${betLevels.length > 1 ? 8 + 92 * betIndex / (betLevels.length - 1) : 100}%`;
   $('spinCost').textContent = c(spinMode);
-  $('buyCost').textContent = c('bonus');
-  $('superCost').textContent = c('super');
-  $('anteSub').textContent = t('anteSub', { cost: modes.ante?.cost });
-  $('featureSub').textContent = t('featureSub', { cost: modes.feature?.cost, maps: paytable?.featureMaps ?? 2 });
+  for (const m of Object.keys(FEATURES)) { const el = $(`${m}Price`); if (el) el.textContent = c(m); }
+  const active = spinMode !== 'base';
+  $('featBadge').hidden = !active;
+  $('digBadge').hidden = !active;
+  if (active) $('digBadge').textContent = t(`modeTag.${spinMode}`, { cost: fmtX(modes[spinMode]?.cost ?? 1) });
+  for (const m of ['ante', 'feature']) {
+    const b = $(m); if (!b) continue;
+    const on = spinMode === m;
+    b.setAttribute('aria-pressed', on); b.textContent = t(on ? 'active' : 'activate');
+    b.closest('.card').classList.toggle('on', on);
+    b.closest('.card').querySelector('.badge').hidden = !on;
+  }
 }
 function setSpinMode(m) {
   spinMode = spinMode === m ? 'base' : m;
-  $('ante').setAttribute('aria-pressed', spinMode === 'ante');
-  $('feature').setAttribute('aria-pressed', spinMode === 'feature');
   setBet();
 }
 function lock(on) {
   busy = on; canvas.classList.toggle('pickable', !on);
-  for (const id of ['spin', 'buy', 'buySuper', 'ante', 'feature', 'betUp', 'betDown']) $(id).disabled = on;
+  for (const id of ['spin', 'featuresBtn', 'buy', 'buySuper', 'ante', 'feature', 'betUp', 'betDown']) if ($(id)) $(id).disabled = on;
+  if (on && $('features').open) $('features').close();
+}
+
+// ---------- Features menu ----------
+// Volatility pips (1-5) shown on each card; one place to change them.
+const VOLATILITY = { ante: 2, feature: 3, bonus: 4, super: 5 };
+// Card per mode: action button id, illustration, kind (toggle = Ante/Boosted spinMode, buy = bonus buy).
+const FEATURES = {
+  ante: { id: 'ante', kind: 'toggle', title: () => t('ante'), desc: () => t('anteDesc') },
+  feature: { id: 'feature', kind: 'toggle', title: () => t('feature'), desc: () => t('featureDesc', { maps: paytable?.featureMaps ?? 2 }) },
+  bonus: { id: 'buy', kind: 'buy', title: () => t('frenzy'),
+    desc: () => t('bonusDesc', { n: Math.min(...Object.values(paytable?.freeSpins || { 3: 8 })) }) },
+  super: { id: 'buySuper', kind: 'buy', title: () => t('superFrenzy'),
+    desc: () => t('superDesc', { start: paytable?.superMult?.start ?? 10, perMerge: paytable?.superMult?.perMerge ?? 4 }) },
+};
+function buildFeatures() {
+  $('featureCards').innerHTML = Object.entries(FEATURES).map(([m, f]) => `
+    <section class="card ${m}" data-mode="${m}">
+      ${f.kind === 'toggle' ? `<span class="badge" hidden>${t('active')}</span>` : ''}
+      <canvas class="art" data-art="${m}" width="168" height="168"></canvas>
+      <h3 class="stroke">${f.title()}</h3>
+      <div class="vol"><span>${t('volatility')}</span><span class="pips">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= VOLATILITY[m] ? 'f' : ''}"></i>`).join('')}</span></div>
+      <p class="desc">${f.desc()}</p>
+      <span class="price" id="${m}Price"></span>
+      <button id="${f.id}" class="chunky act"${f.kind === 'toggle' ? ' aria-pressed="false"' : ''}>${f.kind === 'toggle' ? t('activate') : t('buy')}</button>
+    </section>`).join('');
+  for (const c of document.querySelectorAll('#featureCards canvas.art')) ctxSwap(c.getContext('2d'), () => drawFeatureArt(c.dataset.art, c.width, c.height));
+  for (const [m, f] of Object.entries(FEATURES)) {
+    $(f.id).onclick = () => {
+      if (busy) return;
+      $('features').close();
+      if (f.kind === 'toggle') setSpinMode(m); else confirmBuy(m);
+    };
+  }
+}
+// Card illustrations through the art slots (drawn fallbacks when the art is missing).
+function drawFeatureArt(m, w, h) {
+  ctx.clearRect(0, 0, w, h);
+  const k = w / 120;
+  ctx.save(); ctx.scale(k, k);
+  if (m === 'ante') drawGoblin({ x: 60, y: 112 - FEET, size: 1, mult: 1, tag: false });
+  else if (m === 'feature') {
+    const n = Math.max(1, Math.min(3, paytable?.featureMaps ?? 2));
+    for (let i = 0; i < n; i++) {
+      ctx.save(); ctx.translate(60 + (i - (n - 1) / 2) * 34, 50 + (i % 2) * 8); ctx.rotate((i - (n - 1) / 2) * 0.3); ctx.scale(1.25, 1.25);
+      drawMap(0, 0); ctx.restore();
+    }
+  } else drawSymbol(m === 'super' ? 'coin_10000x' : 'coin_100x', 60, 60, 1.45);
+  ctx.restore();
+}
+// Small HUD icons: the Features button gem/coin and the balance coin.
+function paintIcons() {
+  ctxSwap($('featIcon').getContext('2d'), () => drawSymbol('coin_250x', 48, 48, 1.2));
+  ctxSwap($('coinIcon').getContext('2d'), () => drawSymbol('coin_1x', 36, 36, 0.9));
+}
+function setToggleState() {
+  $('sound').setAttribute('aria-pressed', !isMuted());
+  $('sound').querySelector('.state').textContent = t(isMuted() ? 'off' : 'on');
+  $('turboWrap').querySelector('.state').textContent = t($('turbo').checked ? 'on' : 'off');
 }
 function showError(err) { setStatus(t(`errors.${err.code}`) !== `errors.${err.code}` ? t(`errors.${err.code}`) : t('errors.ERR_GEN')); }
 
@@ -920,21 +1000,21 @@ async function init() {
   resize(); state.dug = Array(TUNNELS).fill(0);
   lock(true);
   const bar = $('loadBar');
+  const font = document.fonts?.load(`20px ${FONT}`).then(f => { fontReady = f.length > 0; }, () => {});
   await loadAll(p => { bar.style.width = `${Math.round(p * 100)}%`; });
-  indexArt();
+  await font;
+  indexArt(); paintIcons();
   if (img.page_bg) document.body.style.setProperty('--page-bg', `url(assets/${IMAGES.page_bg})`);
   loop();
 
-  $('turbo').onchange = e => { speed = e.target.checked ? 3 : 1; };
-  $('sound').onclick = () => { setMuted(!isMuted()); $('sound').setAttribute('aria-pressed', !isMuted()); };
+  $('turbo').onchange = e => { speed = e.target.checked ? 3 : 1; setToggleState(); };
+  $('sound').onclick = () => { setMuted(!isMuted()); setToggleState(); };
   $('spin').onclick = () => round(spinMode);
-  $('buy').onclick = () => confirmBuy('bonus');
-  $('buySuper').onclick = () => confirmBuy('super');
-  $('ante').onclick = () => setSpinMode('ante');
-  $('feature').onclick = () => setSpinMode('feature');
   $('betUp').onclick = () => { betIndex = Math.min(betLevels.length - 1, betIndex + 1); setBet(); };
   $('betDown').onclick = () => { betIndex = Math.max(0, betIndex - 1); setBet(); };
-  $('rulesBtn').onclick = () => $('rules').showModal();
+  $('menuBtn').onclick = () => $('menu').showModal();
+  $('featuresBtn').onclick = () => { if (!busy) $('features').showModal(); };
+  $('rulesBtn').onclick = () => { $('menu').close(); $('rules').showModal(); };
   canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') hover = columnAt(e); });
   canvas.addEventListener('pointerleave', () => { hover = null; });
   canvas.addEventListener('click', e => pickTunnel(columnAt(e)));
@@ -954,13 +1034,14 @@ async function init() {
     setLanguage(launch.lang, social); setCurrency(currency, launch.lang);
     applyText();
     if (jur.disabledTurbo) $('turboWrap').hidden = true;
+    setToggleState();
     for (const [m, v] of Object.entries(cfg.betModes || {})) if (v?.cost) modes[m] = { ...modes[m], cost: v.cost };
 
     betLevels = (cfg.betLevels?.length ? cfg.betLevels : [cfg.minBet || API_MULT])
       .filter(b => (!cfg.minBet || b >= cfg.minBet) && (!cfg.maxBet || b <= cfg.maxBet) && (!cfg.stepBet || b % cfg.stepBet === 0));
     if (!betLevels.length) betLevels = [cfg.minBet || API_MULT];
     betIndex = Math.max(0, betLevels.indexOf(cfg.defaultBetLevel ?? betLevels[0]));
-    setBet(); setBalance(auth.balance); setWin(0); buildRules();
+    buildFeatures(); setBet(); setBalance(auth.balance); setWin(0); buildRules();
     if (client.local) setStatus(t('demo'));
 
     $('loader').classList.add('done');
@@ -986,6 +1067,7 @@ async function init() {
 
 function applyText() {
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
+  for (const el of document.querySelectorAll('[data-aria]')) el.setAttribute('aria-label', t(el.dataset.aria));
 }
 
 init();

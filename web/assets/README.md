@@ -66,3 +66,7 @@ logo) from the source sheets in `art/environment/src/`; `--preview` also writes
 `art/environment/_preview_*.png` and the game-size board mock `art/environment/_mock.png`.
 Full-size slices live in `art/environment/tiles/`, `breaks/` and `sprites/`.
 `sprite_tools.py components` / `grid` find and slice sprites on new sheets.
+
+## Fonts
+
+`fonts/lilita-one-latin*.woff2`: Lilita One (SIL Open Font License, see `fonts/OFL.txt`), used for the HUD, menus and canvas text. Bundled locally, so nothing loads from external hosts.

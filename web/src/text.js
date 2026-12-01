@@ -12,6 +12,14 @@ const EN = {
   pickTunnel: 'Pick a tunnel', you: 'YOU',
   fairness: "Your tunnel choice doesn't change the result — every round's outcome is decided when it starts.",
   turbo: 'Turbo', sound: 'Sound', rules: 'Rules', close: 'Close',
+  // bottom bar, menu sheet and Features menu
+  menu: 'Menu', features: 'Features', raise: 'Raise', lower: 'Lower', on: 'On', off: 'Off',
+  active: 'Active', activate: 'Activate', buy: 'Buy', volatility: 'Volatility',
+  modeTag: { ante: 'Ante {cost}x', feature: 'Boosted {cost}x' },
+  anteDesc: 'More Mine Maps land, so Goblin Frenzy triggers more often.',
+  featureDesc: 'Every dig starts with {maps} Mine Maps on the surface.',
+  bonusDesc: '{n}+ Frenzy digs with a growing Mine Multiplier.',
+  superDesc: 'Mine Multiplier starts at x{start} and grows +{perMerge} per merge.',
   loading: 'Loading the mine…', tapToStart: 'Tap to start',
   demo: 'Demo mode: replaying sample rounds. Launch from Stake Engine for real play.',
   confirmBuy: '{name} for {amount}?', confirm: 'Confirm', cancel: 'Cancel',
@@ -46,7 +54,7 @@ const EN = {
 };
 
 const SOCIAL = {
-  bet: 'Play', stake: 'play amount', buyBonus: 'Get Frenzy', buySuper: 'Get Super Frenzy',
+  bet: 'Play', stake: 'play amount', buyBonus: 'Get Frenzy', buySuper: 'Get Super Frenzy', buy: 'Get',
   confirmBuy: '{name} for {amount}?',
   demo: 'Demo mode.',
   errors: { ERR_IPB: 'Not enough coins for this play.', ERR_GLE: 'Play limit reached.' },

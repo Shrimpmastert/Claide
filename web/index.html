@@ -5,55 +5,85 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Goblin Tunnels</title>
 <link rel="icon" href="assets/ui/favicon.png">
+<link rel="preload" href="assets/fonts/lilita-one-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
 <div id="loader">
-  <img src="assets/ui/logo.png" alt="Goblin Tunnels" class="logo" onerror="this.replaceWith(Object.assign(document.createElement('h1'),{textContent:'Goblin Tunnels'}))">
+  <img src="assets/ui/logo.png" alt="Goblin Tunnels" class="logo" onerror="this.replaceWith(Object.assign(document.createElement('h1'),{textContent:'Goblin Tunnels',className:'stroke'}))">
   <div class="bar"><div id="loadBar"></div></div>
-  <p class="tap" hidden data-t="tapToStart">Tap to start</p>
+  <p class="tap stroke" hidden data-t="tapToStart">Tap to start</p>
 </div>
 
 <main id="app">
-  <header class="hud">
-    <div class="stat"><span class="label" data-t="balance">Balance</span><span id="balance">–</span></div>
-    <div class="stat center"><span class="label" data-t="win">Win</span><span id="win">–</span></div>
-    <div class="stat right"><span class="label" data-t="bet">Bet</span><span id="bet">–</span></div>
-  </header>
-  <div id="stage"><canvas id="board" aria-label="Mine board"></canvas><div id="banner" hidden aria-live="polite"></div></div>
-  <footer class="controls">
-    <div class="row">
-      <button id="betDown" aria-label="Lower">−</button>
-      <button id="spin" class="primary"><span data-t="dig">DIG</span><small id="spinCost"></small></button>
-      <button id="betUp" aria-label="Raise">+</button>
+  <div id="stage">
+    <canvas id="board" aria-label="Mine board"></canvas>
+    <div id="banner" class="stroke" hidden aria-live="polite"></div>
+    <div id="winPill" class="zero" aria-live="polite"><span class="label" data-t="win">Win</span><span id="win" class="stroke">–</span></div>
+  </div>
+
+  <footer class="bar">
+    <div class="sqs">
+      <button id="menuBtn" class="sq" data-aria="menu" aria-label="Menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <button id="featuresBtn" class="sq yellow" data-aria="features" aria-label="Features">
+        <canvas id="featIcon" width="96" height="96" aria-hidden="true"></canvas>
+        <span id="featBadge" class="badge" hidden data-t="active">Active</span>
+      </button>
     </div>
-    <div class="row">
-      <button id="ante" class="toggle" aria-pressed="false"><span data-t="ante">Ante Dig</span><small id="anteSub"></small></button>
-      <button id="feature" class="toggle" aria-pressed="false"><span data-t="feature">Boosted Digs</span><small id="featureSub"></small></button>
+    <div class="panel">
+      <canvas id="coinIcon" width="72" height="72" aria-hidden="true"></canvas>
+      <div class="fields">
+        <div class="field"><span class="label" data-t="balance">Balance</span><span id="balance" class="val">–</span></div>
+        <div class="field"><span class="label" data-t="bet">Bet</span><span id="bet" class="val">–</span>
+          <span class="level" aria-hidden="true"><i id="betLevel"></i></span></div>
+      </div>
+      <div class="pm">
+        <button id="betUp" class="round" data-aria="raise" aria-label="Raise">+</button>
+        <button id="betDown" class="round" data-aria="lower" aria-label="Lower">−</button>
+      </div>
     </div>
-    <div class="row">
-      <button id="buy" class="secondary"><span data-t="buyBonus">Buy Frenzy</span><small id="buyCost"></small></button>
-      <button id="buySuper" class="super"><span data-t="buySuper">Buy Super Frenzy</span><small id="superCost"></small></button>
-    </div>
-    <div class="row small">
-      <label class="turbo" id="turboWrap"><input type="checkbox" id="turbo"> <span data-t="turbo">Turbo</span></label>
-      <button id="sound" class="link" aria-pressed="true" data-t="sound">Sound</button>
-      <button id="rulesBtn" class="link" data-t="rules">Rules</button>
-    </div>
+    <button id="spin" class="dig">
+      <span id="digBadge" class="badge" hidden></span>
+      <svg viewBox="0 0 48 48" aria-hidden="true" class="pick">
+        <path class="handleO" d="M13 40 L31 16"/>
+        <path class="handle" d="M13 40 L31 16"/>
+        <path class="head" d="M10 16 C18 7 32 5 42 12 C33 11 25 13 18 19 Z"/>
+      </svg>
+      <span class="digLabel stroke" data-t="dig">DIG</span>
+      <small id="spinCost"></small>
+    </button>
   </footer>
   <p id="status" role="status"></p>
 </main>
 
+<dialog id="features" class="full" data-aria="features" aria-label="Features">
+  <form method="dialog"><button class="x" data-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h2 class="stroke" data-t="features">Features</h2>
+  <div id="featureCards" class="cards"></div>
+</dialog>
+
+<dialog id="menu" class="sheet" data-aria="menu" aria-label="Menu">
+  <h2 class="stroke" data-t="menu">Menu</h2>
+  <div class="menuList">
+    <button id="rulesBtn" class="chunky" data-t="rules">Rules</button>
+    <button id="sound" class="chunky toggle" aria-pressed="true"><span data-t="sound">Sound</span><b class="state"></b></button>
+    <label class="chunky toggle" id="turboWrap"><input type="checkbox" id="turbo"><span data-t="turbo">Turbo</span><b class="state"></b></label>
+  </div>
+  <form method="dialog"><button class="chunky close" data-t="close">Close</button></form>
+</dialog>
+
 <dialog id="rules">
-  <form method="dialog"><button class="close" data-t="close">Close</button></form>
+  <form method="dialog"><button class="x close" data-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
   <div id="rulesBody"></div>
 </dialog>
 
 <dialog id="confirm">
   <p id="confirmText"></p>
   <form method="dialog" class="row">
-    <button value="cancel" data-t="cancel">Cancel</button>
-    <button value="ok" class="primary" data-t="confirm">Confirm</button>
+    <button value="cancel" class="chunky" data-t="cancel">Cancel</button>
+    <button value="ok" class="chunky primary" data-t="confirm">Confirm</button>
   </form>
 </dialog>
 

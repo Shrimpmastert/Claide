@@ -11,6 +11,10 @@
 //   3. social mode (SOCIAL=1 CUR=XSC): no bet/buy/spin wording anywhere visible
 //   4. resume of an interrupted round (RESUME=bonus): no tunnel prompt
 //   5. no art: every image under assets/ 404s, the drawn fallbacks must carry the game
+//   6. desktop 1280x800: layout and Features menu
+// UI flows go through the bottom bar: MENU sheet (rules/sound/turbo) and the FEATURES
+// menu (Ante / Boosted toggles, Frenzy / Super Frenzy buys -> confirm dialog).
+// Layout checks: no horizontal overflow at 390px; 4 feature cards priced bet x cost.
 // Fails (exit 1) on any page error, unexpected console error or failed request
 // (404s under assets/ and the deliberate 400 for insufficient balance are fine).
 // Screenshots (390x844 @2x) go to --out.
@@ -31,8 +35,8 @@ const results = [];
 const fails = [];
 const check = (ok, what) => { results.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 
-async function openPage(browser, url, label, { noArt = false } = {}) {
-  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+async function openPage(browser, url, label, { noArt = false, viewport = { width: 390, height: 844 }, scale = 2 } = {}) {
+  const p = await browser.newPage({ viewport, deviceScaleFactor: scale });
   if (noArt) await p.route(/\/assets\/.*\.(png|jpe?g|webp)$/, r => r.fulfill({ status: 404, body: '' }));
   p.errors = []; p.allow400 = false;
   p.on('pageerror', e => p.errors.push(`[${label}] pageerror: ${e.message}`));
@@ -55,7 +59,36 @@ async function openPage(browser, url, label, { noArt = false } = {}) {
 async function enter(p, { turbo = true } = {}) {
   await p.click('#loader');
   await p.waitForSelector('#loader', { state: 'hidden' });
-  if (turbo && await p.isVisible('#turboWrap')) await p.check('#turbo');
+  if (turbo) await setTurbo(p, true);
+}
+// MENU sheet: turbo toggle (skipped when the jurisdiction hides it).
+async function setTurbo(p, on) {
+  await p.click('#menuBtn'); await p.waitForSelector('#menu[open]');
+  if (await p.isVisible('#turboWrap') && (await p.isChecked('#turbo')) !== on) await p.click('#turboWrap');
+  await p.click('#menu .close'); await p.waitForSelector('#menu', { state: 'hidden' });
+}
+// FEATURES menu: toggle Ante Dig / Boosted Digs (the menu closes itself).
+async function openFeatures(p) { await p.click('#featuresBtn'); await p.waitForSelector('#features[open]'); }
+async function toggleMode(p, mode) {
+  await openFeatures(p);
+  await p.click(`#${mode}`);
+  await p.waitForSelector('#features', { state: 'hidden' });
+}
+const num = s => Number(String(s).replace(/[^0-9.]/g, ''));
+// No horizontal scrolling (390px phones must fit the whole bar).
+const noOverflow = p => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
+// Features menu: 4 cards, each price = bet x the mode's cost.
+async function featureCards(p, label) {
+  await openFeatures(p);
+  const cards = await p.evaluate(() => [...document.querySelectorAll('#featureCards .card')].map(c => [c.dataset.mode, c.querySelector('.price').textContent]));
+  const bet = num(await p.textContent('#bet'));
+  const modes = JSON.parse(fs_paytable()).modes;
+  const bad = cards.filter(([m, price]) => Math.abs(num(price) - bet * modes[m].cost) > 0.006);
+  check(cards.length === 4 && !bad.length, `${label}: Features menu shows ${cards.length} cards priced bet x cost${bad.length ? ` (wrong: ${bad.map(b => b.join(' ')).join(', ')})` : ''}`);
+  check(await noOverflow(p), `${label}: no horizontal overflow with the Features menu open`);
+  await shot(p, `${label}_features`);
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#features', { state: 'hidden' });
 }
 const shot = (p, name) => p.screenshot({ path: path.join(OUT, `${name}.png`) });
 const isIdle = p => p.evaluate(() => !document.getElementById('spin').disabled && !document.getElementById('board').dataset.picking);
@@ -81,9 +114,12 @@ async function finish(p, { picks = [], countdownShot = null, timeout = 240000 } 
   return { prompts };
 }
 const visibleText = p => p.evaluate(() => [document.querySelector('main').innerText,
-  document.getElementById('rulesBody').innerText, document.getElementById('confirmText').innerText].join('\n'));
+  document.getElementById('rulesBody').innerText, document.getElementById('confirmText').innerText,
+  document.getElementById('features').textContent, document.getElementById('menu').textContent,
+  ...[...document.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label'))].join('\n'));
 
 async function rules(p, label) {
+  await p.click('#menuBtn'); await p.waitForSelector('#menu[open]');
   await p.click('#rulesBtn');
   const open = await p.evaluate(() => document.getElementById('rules').open);
   const txt = await p.evaluate(() => document.getElementById('rulesBody').innerText);
@@ -107,6 +143,7 @@ const fs_paytable = () => fs.readFileSync(path.join(ROOT, 'data', 'paytable.json
 const collectedSyms = b => b.events.flatMap(e => (e.type === 'dig' ? e.collected.map(c => c.symbol) : []));
 
 async function buy(p, which, opts) {
+  await openFeatures(p);
   await p.click(which === 'super' ? '#buySuper' : '#buy');
   await p.waitForSelector('#confirm[open]');
   await p.click('#confirm button[value=ok]');
@@ -120,13 +157,27 @@ async function demo(browser, base) {
   check(true, `demo: loader logo ${logo ? `${logo[0]}px art shown ${logo[1]}px wide` : 'missing, text title shown'}`);
   await enter(p);
   await shot(p, 'demo_idle');
+  check(await noOverflow(p), 'demo: no horizontal overflow at 390px');
+  await featureCards(p, 'demo');
+  await p.click('#menuBtn'); await p.waitForSelector('#menu[open]');
+  await shot(p, 'demo_menu');
+  await p.click('#sound');
+  const muted = await p.getAttribute('#sound', 'aria-pressed');
+  await p.click('#sound');
+  check(muted === 'false' && await p.getAttribute('#sound', 'aria-pressed') === 'true', 'demo: menu sheet sound toggle');
+  await p.keyboard.press('Escape'); await p.waitForSelector('#menu', { state: 'hidden' });
   for (const c of [0, 4, 1]) { await clickCol(p, c); await finish(p); }
   check(true, 'demo: picked tunnels 1, 5, 2 and played');
   await p.click('#spin'); await finish(p);
   await p.keyboard.press('4'); await finish(p);
   check(true, 'demo: DIG button and key 4');
-  await p.click('#ante'); await clickCol(p, 2); await finish(p); await p.click('#ante');
-  await p.click('#feature'); await clickCol(p, 3); await finish(p); await clickCol(p, 0); await finish(p); await p.click('#feature');
+  await toggleMode(p, 'ante');
+  const badge = await p.evaluate(() => [!document.getElementById('featBadge').hidden, document.getElementById('digBadge').textContent]);
+  check(badge[0] && /ante/i.test(badge[1]), `demo: ante active badge on FEATURES and DIG ("${badge[1]}")`);
+  await shot(p, 'demo_ante_active');
+  await clickCol(p, 2); await finish(p); await toggleMode(p, 'ante');
+  check(await p.isHidden('#featBadge'), 'demo: ante toggles off again');
+  await toggleMode(p, 'feature'); await clickCol(p, 3); await finish(p); await clickCol(p, 0); await finish(p); await toggleMode(p, 'feature');
   check(true, 'demo: ante and boosted digs');
   const r = await buy(p, 'bonus', { picks: [1, 3] });
   check(r.prompts > 0, `demo: frenzy buy showed ${r.prompts} tunnel prompts`);
@@ -148,22 +199,24 @@ async function rgs(browser, base) {
   for (const c of [3, 0, 4, 2]) { await clickCol(p, c); await finish(p); }
   check(true, 'rgs: picked tunnels 4, 1, 5, 3 and played');
   await shot(p, 'rgs_after_round');
-  await p.click('#ante'); await clickCol(p, 1); await finish(p); await p.click('#ante');
-  await p.click('#feature'); await clickCol(p, 4); await finish(p); await p.click('#feature');
+  await featureCards(p, 'rgs');
+  await toggleMode(p, 'ante'); await clickCol(p, 1); await finish(p); await toggleMode(p, 'ante');
+  await toggleMode(p, 'feature'); await clickCol(p, 4); await finish(p); await toggleMode(p, 'feature');
   check(true, 'rgs: ante and boosted digs');
 
   // Mid-dig shot at normal speed: goblins standing on the tunnel floors, coins being revealed.
   const list0 = JSON.parse(fs.readFileSync(path.join(BOOKS, 'base.json')));
   const coinBook = list0.find(b => collectedSyms(b).length >= 3) || list0[0];
-  await p.uncheck('#turbo');
+  await setTurbo(p, false);
   await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, coinBook.id]);
   await clickCol(p, 2);
+  const winShot = p.waitForSelector('#winPill:not(.zero)', { timeout: 60000 }).then(() => shot(p, 'rgs_midround_win'), () => {});
   const brk = await p.waitForSelector('#board[data-breaking]', { timeout: 15000 }).then(() => true, () => false);
   if (brk) { await p.waitForTimeout(90); await shot(p, 'rgs_break'); }
   check(brk, 'rgs: cell break animation seen');
   await p.waitForTimeout(1200); await shot(p, 'rgs_digging');
   await p.waitForTimeout(900); await shot(p, 'rgs_digging2');
-  await finish(p);
+  await finish(p); await winShot;
   // Deep-vein break: a book whose goblin digs into layer 5 or 6.
   const deepBook = list0.find(b => b.events.some(e => e.type === 'dig' && e.to >= 5));
   if (deepBook) {
@@ -174,7 +227,7 @@ async function rgs(browser, base) {
     check(deep, `rgs: deep-vein break seen (book ${deepBook.id})`);
     await finish(p);
   } else check(true, 'rgs: deep-vein break skipped (no base book digs that deep)');
-  await p.check('#turbo');
+  await setTurbo(p, true);
 
   // The 10000x coin celebration, if any sample book collects one.
   let legend = null;
@@ -186,13 +239,13 @@ async function rgs(browser, base) {
   }
   if (legend && ['base', 'ante', 'feature'].includes(legend.mode)) {
     await p.evaluate(([u, q]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify(q) }), [base, legend]);
-    if (legend.mode !== 'base') await p.click(`#${legend.mode}`);
+    if (legend.mode !== 'base') await toggleMode(p, legend.mode);
     await clickCol(p, 0);
     const seen = await p.waitForFunction(() => { const b = document.getElementById('banner'); return !b.hidden && /10,000x COIN/i.test(b.textContent); },
       null, { timeout: 60000, polling: 50 }).then(() => true, () => false);
     if (seen) await shot(p, 'rgs_legend_coin');
     await finish(p);
-    if (legend.mode !== 'base') await p.click(`#${legend.mode}`);
+    if (legend.mode !== 'base') await toggleMode(p, legend.mode);
     check(seen, `rgs: 10000x coin celebration banner (${legend.mode} book ${legend.id})`);
   } else check(true, `rgs: 10000x coin celebration skipped (${legend ? `only in ${legend.mode} books` : 'no sample book collects one'})`);
 
@@ -202,7 +255,7 @@ async function rgs(browser, base) {
   const mergeBooks = list.filter(b => b.events.some(e => e.type === 'merge'));
   let far = false;
   if (mergeBooks.length) {
-    await p.uncheck('#turbo');
+    await setTurbo(p, false);
     for (let i = 0; i < 8 && !far; i++) {
       const b = mergeBooks[i % mergeBooks.length];
       await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, b.id]);
@@ -211,7 +264,7 @@ async function rgs(browser, base) {
       if (got) { await p.waitForTimeout(120); await shot(p, 'rgs_merge_far'); far = true; await p.waitForTimeout(500); await shot(p, 'rgs_merge_after'); }
       await finish(p);
     }
-    await p.check('#turbo');
+    await setTurbo(p, true);
   }
   // Old-format books (no digOrder) only merge with the left neighbour, so a far merge can't happen there.
   const newFormat = list.some(b => b.events.some(e => e.type === 'digOrder'));
@@ -230,7 +283,7 @@ async function rgs(browser, base) {
   // Too expensive: max bet + super buy -> ERR_IPB from the RGS, shown in the status line.
   for (let i = 0; i < 8; i++) await p.click('#betUp');
   p.allow400 = true;
-  await p.click('#buySuper'); await p.waitForSelector('#confirm[open]'); await p.click('#confirm button[value=ok]');
+  await openFeatures(p); await p.click('#buySuper'); await p.waitForSelector('#confirm[open]'); await p.click('#confirm button[value=ok]');
   await p.waitForTimeout(800);
   const status = await p.textContent('#status');
   check(/not enough/i.test(status), `rgs: insufficient balance message ("${status}")`);
@@ -243,6 +296,7 @@ async function social(browser, base) {
   const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'social');
   await enter(p);
   await clickCol(p, 1); await finish(p);
+  await openFeatures(p); await shot(p, 'social_features');
   await p.click('#buy'); await p.waitForSelector('#confirm[open]');
   const confirmText = await p.textContent('#confirmText');
   await p.click('#confirm button[value=cancel]');
@@ -271,11 +325,24 @@ async function noArt(browser, base) {
   }
   await p.waitForTimeout(1200); await shot(p, 'noart_digging');
   await finish(p);
-  await p.check('#turbo');
+  await setTurbo(p, true);
   await clickCol(p, 3); await finish(p);
+  await featureCards(p, 'noart');
   await rules(p, 'noart');
   const loaded = await p.evaluate(() => [...document.images].filter(i => i.complete && i.naturalWidth).length);
   check(true, `noart: played with drawn fallbacks (${loaded} <img> loaded)`);
+  await p.close();
+  return p.errors;
+}
+
+async function desktop(browser, base) {
+  const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'desktop', { viewport: { width: 1280, height: 800 }, scale: 1 });
+  await enter(p);
+  await shot(p, 'desktop_idle');
+  const fits = await p.evaluate(() => { const r = document.querySelector('footer.bar').getBoundingClientRect(); return r.bottom <= window.innerHeight; });
+  check(fits && await noOverflow(p), 'desktop: bar fits in a 1280x800 window without scrolling');
+  await clickCol(p, 2); await finish(p);
+  await featureCards(p, 'desktop');
   await p.close();
   return p.errors;
 }
@@ -304,7 +371,7 @@ async function resume(browser, base) {
   const browser = await chromium.launch({ headless: !a.headed });
   const errors = [];
   const t0 = Date.now();
-  for (const [name, fn, port] of [['demo', demo, PORT], ['rgs', rgs, PORT], ['social', social, PORT + 1], ['resume', resume, PORT + 2], ['noart', noArt, PORT]]) {
+  for (const [name, fn, port] of [['demo', demo, PORT], ['rgs', rgs, PORT], ['social', social, PORT + 1], ['resume', resume, PORT + 2], ['noart', noArt, PORT], ['desktop', desktop, PORT]]) {
     try { errors.push(...await fn(browser, `http://localhost:${port}`)); }
     catch (e) { check(false, `${name}: ${e.message.split('\n')[0]}`); }
   }
