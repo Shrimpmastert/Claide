@@ -24,15 +24,23 @@ screens. The sizes below are 2× and give sharp results.
 | `goblins/goblin_2.png` … `goblin_5.png` | 480×480 | Optional bigger merged goblins (2–5). Without them `goblin.png` is scaled up |
 | `surface/map.png` | 200×160 | Mine Map scatter |
 | `surface/map_golden.png` | 200×160 | Golden Mine Map. Only shown when it triggers or upgrades the bonus |
-| `backgrounds/sky_base.png` | 1200×220 | Strip above the mine, base game. Include the grass line at the bottom |
-| `backgrounds/sky_free.png` | 1200×220 | Same strip during free digs |
-| `backgrounds/sky_super.png` | 1200×220 | Same strip during Super Free Digs |
+| `backgrounds/sky_base.png` | 1200×220 | **Filled.** Opaque strip above the mine, base game: sky, clouds, mountains, bushes and rocks; the bottom ~24px is the grass edge that meets the mine |
+| `backgrounds/sky_free.png` | 1200×220 | **Filled.** Same scene as purple dusk/night with stars (free digs) |
+| `backgrounds/sky_super.png` | 1200×220 | **Filled.** Same scene as golden sunset (Super Free Digs) |
+| `surface/grass.png` | 1200×60 | **Filled.** Horizontally tileable grass strip; bottom edge is the soil line |
+| `surface/bush_1.png` … `bush_3.png`, `rock_1.png`, `rock_2.png` | trimmed, ≤160 tall | **Filled.** Surface props (bush_3 is a bush with rocks) |
 | `backgrounds/zone_topsoil.png` | 1200×400 | Rock band behind layers 1–2 |
 | `backgrounds/zone_stone.png` | 1200×400 | Rock band behind layers 3–4 |
 | `backgrounds/zone_deep.png` | 1200×400 | Rock band behind layers 5–6 |
+| `cells/<zone>_1.png` … `_6.png` | 200×200 | **Filled.** Covered tile variants per zone (`topsoil`, `stone`, `deep`), tile 188px wide centred on a transparent square, dark outline kept |
+| `cells/break_<zone>_1.png` … `_5.png` | 200×200 | **Filled.** Break stages per zone: light cracks, heavy cracks, crumbling, rubble pile, scattered rubble. Same centre and scale as the covered tile (stages 4–5 shrunk up to ~16% so the rubble fits) |
+| `fx/dust_1.png` … `dust_3.png` | ~128 wide | **Filled.** Dust puffs |
+| `fx/debris_topsoil.png`, `debris_stone.png`, `debris_deep.png` | ~64 | **Filled.** One chunk per zone |
+| `fx/sparkle_1.png`, `sparkle_2.png` | 96×96 | **Filled.** Purple glowing star |
+| `fx/streak.png` | 200×101 | **Filled.** Purple glowing streak |
 | `cells/cell_covered.png` | 200×168 | Cell that hasn't been dug (semi-transparent lets the zone show through) |
 | `cells/cell_open.png` | 200×168 | Dug-out cell behind a revealed symbol |
-| `ui/logo.png` | 960×360 | Game logo on the loading screen |
+| `ui/logo.png` | 960×675 | **Filled.** "GOBLIN DIG" logo, trimmed, transparent. Master `art/logo/logo_full.png` |
 | `ui/favicon.png` | 64×64 | **Filled.** Browser tab icon: goblin head + helmet (512px master `art/goblin/favicon_512.png`) |
 | `ui/page_bg.jpg` | 1920×1080 | Optional page background behind the game |
 
@@ -56,3 +64,9 @@ game-sized goblin (`square`, add `--bottom` to stand it on the bottom margin), t
 hood, eyes, brows, mouths, arms, torso, belt, pants, legs, boots, pickaxe handle and
 head) for future rigged animation; they are not used by the game yet. See
 `art/goblin/parts/_sheet.png`.
+
+`tools/env_art.py` rebuilds all environment art (sky, surface, cells, break stages, fx,
+logo) from the source sheets in `art/environment/src/`; `--preview` also writes
+`art/environment/_preview_*.png` and the game-size board mock `art/environment/_mock.png`.
+Full-size slices live in `art/environment/tiles/`, `breaks/` and `sprites/`.
+`sprite_tools.py components` / `grid` find and slice sprites on new sheets.
