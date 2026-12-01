@@ -22,6 +22,7 @@ const state = {
   surface: Array(TUNNELS).fill({ kind: 'empty' }),
   goblins: [],            // {tunnel, x, y, size, power, haul, mult, alpha, player}
   popups: [],             // floating text
+  flyers: [],             // collected coins popping out {sym, x, y, s, a}
   particles: [],          // {x, y, vx, vy, life, max, color, r}
   streaks: [],            // smashed-wall streaks {x1, g, y, a}
   smashed: new Set(),     // `${wallColumn}:${layer}` walls broken this dig
@@ -75,10 +76,30 @@ function resize() {
 
 function cellCenter(t, layer) { return [t * COLW + COLW / 2, TOP + (layer - 0.5) * ROW]; }
 
+// ---------- treasure coins ----------
+// Symbols coin_<N>x pay N x bet. Tier comes from paytable.coinTiers, or from the value.
+const TIER_COLOR = { bronze: '#b8692e', silver: '#b9bcc0', gold: '#f2b632' };
+const TIER_TEXT = { bronze: '#ffc08a', silver: '#f4f6f8', gold: '#ffe58a' };
+const coinX = sym => { const m = /^coin_(\d+)x$/.exec(sym || ''); return m ? Number(m[1]) : null; };
+const tierOf = x => (x >= 250 ? 'gold' : x >= 20 ? 'silver' : 'bronze');
+function coinTier(sym, x = coinX(sym) ?? paytable?.treasures?.[sym] ?? 0) { return paytable?.coinTiers?.[sym] || tierOf(x); }
+const fmtX = x => Number(x).toLocaleString('en', { maximumFractionDigits: 2 });
+
+function drawCoinFallback(sym) {
+  const x = coinX(sym), tier = coinTier(sym, x), c = TIER_COLOR[tier];
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 6; circle(0, 0, 32, c); ctx.restore();
+  ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.stroke();
+  circle(-9, -11, 7, 'rgba(255,255,255,.25)');
+  const txt = `${x}x`;
+  label(txt, 0, 1, '#2a1800', txt.length > 4 ? 13 : 17, 900);
+}
+
 function drawSymbol(sym, x, y, s = 1) {
   if (drawImg(ctx, sym, x, y, 76 * s, 76 * s)) return;
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  if (coinX(sym) != null) { drawCoinFallback(sym); ctx.restore(); return; }
   switch (sym) {
+    // old-format books (coin/ring/gem/crown/hoard): drawn only, no art slots
     case 'coin':
       circle(0, 0, 16, '#f2b632'); circle(0, 0, 11, '#ffd766'); label('¢', 0, 1, '#8a5a00', 14); break;
     case 'ring':
@@ -120,30 +141,65 @@ function pill(txt, x, y, bg, fg, size = 12) {
   label(txt, x, y + 1, fg, size, 900);
 }
 
+// Goblins are full-body side-view miners. g.y is the centre of the cell they are in;
+// the feet stand on that cell's floor (FEET below). On the surface they stand on the grass.
+// goblin.png is a 480x480 square: boots end 17px above the bottom edge, helmet top at y=96.
+const FEET = 40, SURFACE_Y = TOP - 8 - FEET;
+const ART_FOOT = 17 / 480, ART_TOP = (463 - 96) / 480;     // as fractions of the sprite size
+const gobH = size => 96 * (1 + 0.14 * (size - 1));         // sprite square size per goblin size
+
+// Built-in goblin when goblin.png is missing: facing right, feet at (0,0), h tall.
+function drawGoblinFallback(h, player) {
+  const k = h * ART_TOP / 70;                                 // match the art's visible height
+  ctx.save(); ctx.scale(k, k);
+  rect(-10, -16, 7, 16, '#3b2a1c'); rect(3, -16, 7, 16, '#3b2a1c');                 // legs
+  rect(-13, -3, 10, 4, '#24180f'); rect(2, -3, 12, 4, '#24180f');                   // boots
+  ctx.fillStyle = '#7a4f2a'; roundRect(-14, -42, 28, 28, 8);                         // tunic
+  rect(-14, -22, 28, 4, '#4a2f18');                                                  // belt
+  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 4; ctx.lineCap = 'round'; line(6, -30, 26, -62);   // pickaxe handle
+  ctx.strokeStyle = '#a7a9ad'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(26, -50, 14, -2.2, -0.6); ctx.stroke(); // pick head
+  circle(8, -30, 5, player ? '#6fd457' : '#5fbf4a');                                 // hand
+  circle(0, -54, 15, player ? '#6fd457' : '#5fbf4a');                                // head
+  poly([[-12, -56], [-26, -64], [-10, -48]], '#4ea33b');                             // ear
+  circle(8, -54, 3, '#1b1b1b'); poly([[13, -52], [20, -48], [13, -46]], '#4ea33b');  // eye, nose
+  ctx.fillStyle = player ? '#ffb03a' : '#e07a1c'; ctx.beginPath(); ctx.arc(0, -58, 16, Math.PI, 0); ctx.fill();  // helmet
+  rect(-17, -59, 34, 4, player ? '#ffb03a' : '#e07a1c');
+  circle(13, -64, 5, '#fff7c2');                                                     // lamp
+  ctx.restore();
+}
+
 function drawGoblin(g) {
-  const r = 22 + (g.size - 1) * 5;
-  ctx.save(); ctx.globalAlpha = g.alpha ?? 1; ctx.translate(g.x, g.y);
-  if (g.player) {                                           // the player's goblin: golden glow ring
-    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
-    ctx.save(); ctx.shadowColor = '#ffd766'; ctx.shadowBlur = 14 + 10 * pulse;
-    ctx.strokeStyle = '#ffd766'; ctx.lineWidth = 3 + pulse; ctx.beginPath(); ctx.arc(0, 2, r + 7, 0, Math.PI * 2); ctx.stroke();
+  const h = gobH(g.size), now = performance.now(), left = g.face < 0;
+  ctx.save(); ctx.globalAlpha = g.alpha ?? 1; ctx.translate(g.x, g.y + FEET);
+  if (g.player) {                                           // the player's goblin: golden glow ring on the floor
+    const pulse = 0.5 + 0.5 * Math.sin(now / 180);
+    ctx.save(); ctx.shadowColor = '#ffd766'; ctx.shadowBlur = 12 + 10 * pulse;
+    ctx.strokeStyle = '#ffd766'; ctx.lineWidth = 3 + pulse;
+    ctx.beginPath(); ctx.ellipse(0, -2, h * 0.42, h * 0.1, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
-  const art = g.size > 1 && drawImg(ctx, `goblin_${g.size}`, 0, 0, 2.6 * r, 2.6 * r) || drawImg(ctx, 'goblin', 0, 0, 2.6 * r, 2.6 * r);
-  if (art) {
-    if (g.power != null) { circle(0, -r - 4, 12, '#e6a21c'); label(String(g.power), 0, -r - 4, '#3a2400', 14); }
-  } else {
-    circle(0, 4, r, g.player ? '#6fd457' : '#5fbf4a');       // head
-    poly([[-r, -2], [-r - 12, -10], [-r + 4, 8]], '#4ea33b');  // ears
-    poly([[r, -2], [r + 12, -10], [r - 4, 8]], '#4ea33b');
-    circle(-8, 4, 4, '#1b1b1b'); circle(8, 4, 4, '#1b1b1b');
-    ctx.fillStyle = g.player ? '#ffcf3a' : '#e6a21c'; ctx.beginPath(); ctx.arc(0, -2, r, Math.PI, 0); ctx.fill();  // helmet
-    circle(0, -r + 4, 6, '#fff7c2');                                                     // lamp
-    if (g.power != null) label(String(g.power), 0, -10, '#3a2400', 15);
+  // body, swinging around a pivot at the feet
+  ctx.save(); ctx.rotate((g.rot || 0) * (left ? -1 : 1));
+  let key = g.size > 1 && img[`goblin_${g.size}`] ? `goblin_${g.size}` : 'goblin';
+  if (left && key === 'goblin' && img.goblin_left) key = 'goblin_left';
+  else if (left) ctx.scale(-1, 1);
+  if (!drawImg(ctx, key, 0, -h / 2 + h * ART_FOOT, h, h)) drawGoblinFallback(h, g.player);
+  ctx.restore();
+  // badges sit on the goblin's back side, away from the pickaxe
+  const top = h * ART_TOP, bx = -h * 0.36 * (left ? -1 : 1);
+  if (g.power != null) {
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4; circle(bx, -top * 0.88, 13, '#e6a21c'); ctx.restore();
+    ctx.strokeStyle = '#3a2400'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, -top * 0.88, 13, 0, Math.PI * 2); ctx.stroke();
+    label(String(g.power), bx, -top * 0.88 + 1, '#3a2400', 15);
   }
-  if (g.size > 1) { circle(r - 2, r - 2, 13 + g.size, '#e0334a'); label(`x${g.mult}`, r - 2, r - 2, '#fff', 12 + g.size); }
-  if (g.player) {                                           // "YOU" tag with a little arrow
-    const ty = -r - (art && g.power != null ? 30 : 20) + Math.sin(performance.now() / 220) * 2;
+  if (g.size > 1) {
+    const r = 13 + g.size;
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4; circle(bx, -top * 0.4, r, '#e0334a'); ctx.restore();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, -top * 0.4, r, 0, Math.PI * 2); ctx.stroke();
+    label(`x${g.mult}`, bx, -top * 0.4 + 1, '#fff', 12 + g.size);
+  }
+  if (g.player && g.tag !== false) {                        // "YOU" tag with a little arrow, above the helmet
+    const ty = -top - 12 + Math.sin(now / 220) * 2;
     poly([[-5, ty + 8], [5, ty + 8], [0, ty + 14]], '#ffd766');
     pill(t('you'), 0, ty, '#ffd766', '#3a2400', 12);
   }
@@ -167,7 +223,7 @@ function drawColumns() {
   const col = hover ?? picked;
   if (!state.goblins.some(g => g.tunnel === col && g.y < TOP)) {
     const [gx] = cellCenter(col, 0);
-    drawGoblin({ x: gx, y: TOP - 28 + Math.sin(now / 200) * 2, size: 1, mult: 1, player: true, alpha: 0.55 });
+    drawGoblin({ x: gx, y: SURFACE_Y + Math.sin(now / 200) * 2, size: 1, mult: 1, player: true, tag: false, alpha: 0.55 });
   }
   // hint, plus countdown during Goblin Frenzy
   ctx.save(); ctx.shadowColor = '#000'; ctx.shadowBlur = 8;
@@ -213,8 +269,13 @@ function draw(dt) {
       const open = state.dug[t] >= l;
       if (open) {
         if (!fillImg(ctx, 'cell_open', x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16)) { ctx.fillStyle = 'rgba(0,0,0,.45)'; roundRect(x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16, 12); }
-        const sym = state.board?.[t][l - 1];
-        if (sym && !state.collected?.has(`${t}:${l}`)) drawSymbol(sym === 'mystery' && state.mystery ? state.mystery : sym, cx, cy);
+        const raw = state.board?.[t][l - 1], sym = raw === 'mystery' && state.mystery ? state.mystery : raw;
+        if (sym && !state.collected?.has(`${t}:${l}`)) {
+          const gold = coinX(sym) != null && coinTier(sym) === 'gold';
+          if (gold) drawGoldGlow(cx, cy, t * 7 + l);
+          drawSymbol(sym, cx, cy);
+          if (gold) drawSparkles(cx, cy, t * 7 + l);
+        }
       } else {
         if (!fillImg(ctx, 'cell_covered', x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16)) { ctx.fillStyle = 'rgba(255,255,255,.04)'; roundRect(x + 8, cy - ROW / 2 + 8, COLW - 16, ROW - 16, 12); }
         if (state.board?.[t][l - 1] === 'mystery') { ctx.save(); ctx.globalAlpha = .55; drawSymbol('mystery', cx, cy, .8); ctx.restore(); }
@@ -243,10 +304,14 @@ function draw(dt) {
   }
   // while picking for the next Frenzy dig, the last dig's goblins step back
   for (const g of state.goblins) drawGoblin(state.pick ? { ...g, alpha: 0.35, player: false } : g);
+  // collected coins popping out of the ground
+  for (const f of state.flyers) { ctx.save(); ctx.globalAlpha = Math.max(0, f.a); drawSymbol(f.sym, f.x, f.y, f.s); ctx.restore(); }
   // particles
   for (const p of state.particles) {
     p.life -= dt; p.x += p.vx * dt / 1000; p.y += p.vy * dt / 1000; p.vy += 900 * dt / 1000;
-    ctx.save(); ctx.globalAlpha = Math.max(0, p.life / p.max); circle(p.x, p.y, p.r, p.color); ctx.restore();
+    ctx.save(); ctx.globalAlpha = Math.max(0, p.life / p.max);
+    if (p.star) star(p.x, p.y, p.r * 2, p.color); else circle(p.x, p.y, p.r, p.color);
+    ctx.restore();
   }
   state.particles = state.particles.filter(p => p.life > 0);
   for (const p of state.popups) {
@@ -261,6 +326,26 @@ function draw(dt) {
     label(t('hudMine', { mult: state.mineMult }), W - 70, 44, '#ffd766', 16);
   }
   ctx.restore();
+}
+// Four-point twinkle star.
+function star(x, y, r, c) {
+  poly([[x, y - r], [x + r * 0.22, y - r * 0.22], [x + r, y], [x + r * 0.22, y + r * 0.22], [x, y + r], [x - r * 0.22, y + r * 0.22], [x - r, y], [x - r * 0.22, y - r * 0.22]], c);
+}
+// Gold coins glow and twinkle while they sit revealed in the ground.
+function drawGoldGlow(x, y, seed) {
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260 + seed);
+  const g = ctx.createRadialGradient(x, y, 10, x, y, 50);
+  g.addColorStop(0, `rgba(255,215,102,${0.55 + 0.3 * pulse})`); g.addColorStop(1, 'rgba(255,215,102,0)');
+  ctx.fillStyle = g; ctx.fillRect(x - 52, y - 44, 104, 88);
+}
+function drawSparkles(x, y, seed) {
+  const now = performance.now();
+  for (let i = 0; i < 3; i++) {
+    const ph = (now / 700 + i / 3 + seed * 0.13) % 1, a = Math.sin(ph * Math.PI);
+    const ang = seed * 2.1 + i * 2.1, d = 22 + 10 * ((i * 37 + seed * 11) % 7) / 7;
+    ctx.save(); ctx.globalAlpha = a; ctx.shadowColor = '#fff7c2'; ctx.shadowBlur = 8;
+    star(x + Math.cos(ang) * d * 1.2, y + Math.sin(ang) * d * 0.9, 4 + 5 * a, '#fffbe0'); ctx.restore();
+  }
 }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill(); }
 
@@ -282,6 +367,7 @@ function tween(obj, to, ms) {
   });
 }
 function popup(text, x, y, color, size, ms = 900) {
+  x = Math.max(90, Math.min(W - 90, x));             // keep wide text on the board
   const p = { text, x, y, a: 1, s: 1.7, color, size }; state.popups.push(p);
   tween(p, { s: 1 }, 180);
   tween(p, { y: y - 40, a: 0 }, ms).then(() => state.popups.splice(state.popups.indexOf(p), 1));
@@ -292,6 +378,35 @@ function burst(x, y, n = 14, colors = ['#ffd766', '#f2b632', '#fff7c2'], power =
     const a = Math.random() * Math.PI * 2, v = power * (0.4 + Math.random() * 0.8), life = 500 + Math.random() * 400;
     state.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - power * 0.6, life, max: life, r: 2 + Math.random() * 3, color: colors[i % colors.length] });
   }
+}
+function sparkle(x, y, n = 12) {
+  if (speed > 10) return;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 120, life = 500 + Math.random() * 500;
+    state.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 220, life, max: life, r: 2 + Math.random() * 2.5, color: i % 2 ? '#fffbe0' : '#ffd766', star: true });
+  }
+}
+// Pickaxe swing: lean back, strike forward, dirt flies from the strike point.
+async function swing(g, ms = 210) {
+  g.rot = g.rot || 0;
+  await tween(g, { rot: -0.2 }, ms * 0.45);
+  await tween(g, { rot: 0.16 }, ms * 0.25);
+  const dir = g.face < 0 ? -1 : 1;
+  burst(g.x + dir * gobH(g.size) * 0.3, g.y + FEET - 2, 7, ['#7a5234', '#5b3a22', '#a87b4f', '#3f2a1a'], 150);
+  await tween(g, { rot: 0 }, ms * 0.3);
+}
+// Collected coin pops out of its cell, grows and fades.
+function flyCoin(sym, x, y) {
+  if (speed > 10) return;
+  const f = { sym, x, y, s: 1, a: 1 }; state.flyers.push(f);
+  tween(f, { y: y - 46, s: 1.35, a: 0 }, 650).then(() => state.flyers.splice(state.flyers.indexOf(f), 1));
+}
+// The 10000x coin: the whole mine celebrates.
+async function legendCoin(x, y, value) {
+  sfx('bigwin'); shake(24);
+  burst(x, y, 50, ['#ffd766', '#f2b632', '#fff7c2', '#fff'], 420);
+  for (let i = 0; i < 6; i++) sparkle(W * (i + 0.5) / 6, TOP + Math.random() * ROW * 3, 14);
+  await banner(t('legendCoin', { x: fmtX(value) }), 2000);
 }
 const shake = amount => { if (speed <= 10) state.shake = Math.max(state.shake, amount); };
 
@@ -352,9 +467,9 @@ const handlers = {
       const s = e.surface[tn];
       if (s.kind !== 'goblin') continue;
       const [x] = cellCenter(tn, 0);
-      const g = { tunnel: tn, x, y: -40, size: 1, mult: 1, power: s.power, haul: 0, player: !!s.player };
+      const g = { tunnel: tn, x, y: -140, size: 1, mult: 1, power: s.power, haul: 0, player: !!s.player, rot: 0, face: 1 };
       state.goblins.push(g);
-      drops.push(wait(k++ * 90).then(() => { sfx('drop', 0.6); return tween(g, { y: TOP - 34 }, 380); })
+      drops.push(wait(k++ * 90).then(() => { sfx('drop', 0.6); return tween(g, { y: SURFACE_Y }, 380); })
         .then(() => { if (g.player) burst(g.x, TOP - 10, 10, ['#ffd766', '#fff7c2'], 180); }));
     }
     await Promise.all(drops);
@@ -368,21 +483,29 @@ const handlers = {
     const g = goblinAt(e.tunnel); if (!g) return;
     const values = new Map(e.collected.map(c => [c.layer, c.value]));
     for (let l = e.from + 1; l <= e.to; l++) {
-      state.dug[e.tunnel] = l;
       const [, cy] = cellCenter(e.tunnel, l);
-      const isBoulder = state.board[e.tunnel][l - 1] === 'boulder';
-      g.power = Math.max(0, (g.power ?? 0) - (isBoulder ? 2 : 1));
+      const raw = state.board[e.tunnel][l - 1], sym = raw === 'mystery' && state.mystery ? state.mystery : raw;
+      const isBoulder = raw === 'boulder';
       sfx(isBoulder ? 'boulder' : 'dig', 0.5);
-      await tween(g, { y: cy }, 260);
+      await swing(g, isBoulder ? 300 : 210);               // strike opens the cell below
+      state.dug[e.tunnel] = l;
+      g.power = Math.max(0, (g.power ?? 0) - (isBoulder ? 2 : 1));
+      const gold = values.has(l) && coinX(sym) != null && coinTier(sym) === 'gold';
+      if (gold) { sparkle(g.x, cy, 14); await wait(160); }  // let a gold coin shine before it is grabbed
+      await tween(g, { y: cy }, 200);
       if (isBoulder) { shake(5); burst(g.x, cy, 8, ['#948f89', '#7d7873'], 200); }
       if (values.has(l)) {
+        const v = values.get(l), x = v / 100, tier = coinX(sym) != null ? coinTier(sym) : tierOf(x);
         state.collected.add(`${e.tunnel}:${l}`);
-        g.haul += values.get(l);
+        g.haul += v;
         sfx('collect', 0.7);
-        const big = values.get(l) >= 500;
-        popup(`+${money(values.get(l))}`, g.x, cy - 30, big ? '#fff3a8' : '#ffd766', big ? 26 : 20);
-        burst(g.x, cy, big ? 22 : 8);
+        flyCoin(sym, g.x, cy);
+        const big = x >= 250;
+        popup(t('coinCollect', { x: fmtX(x) }), g.x, cy - 34, TIER_TEXT[tier], big ? 28 : 22);
+        popup(`+${money(v)}`, g.x, cy - 8, '#fff', 13, 1000);
+        burst(g.x, cy, big ? 22 : 8, tier === 'gold' ? ['#ffd766', '#f2b632', '#fff7c2'] : tier === 'silver' ? ['#e6e9ee', '#b9bcc0', '#fff'] : ['#e09a5f', '#b8692e', '#ffd0a0']);
         if (big) shake(8);
+        if (x >= 10000) await legendCoin(g.x, cy, x);
         await wait(140);
       }
     }
@@ -392,7 +515,8 @@ const handlers = {
   },
   async mysteryReveal(e) {
     state.mystery = e.symbol; sfx('mystery');
-    await banner(t('mysteryOre', { symbol: e.symbol.toUpperCase() }), 900);
+    const x = coinX(e.symbol);
+    await banner(t('mysteryOre', { symbol: x != null ? t('coinName', { x: fmtX(x) }) : e.symbol.toUpperCase() }), 900);
   },
   async merge(e) {
     const a = goblinAt(e.from), b = goblinAt(e.into); if (!a || !b) return;
@@ -400,6 +524,7 @@ const handlers = {
     // The merging goblin smashes sideways through every wall between the two tunnels.
     const dir = Math.sign(e.into - e.from), y = a.y, layer = e.depth ?? Math.round((y - TOP) / ROW + 0.5);
     const streak = { x1: a.x, g: a, y, a: 1 }; state.streaks.push(streak);
+    a.face = dir;                                     // goblin_left.png while travelling left
     canvas.dataset.merge = Math.abs(e.into - e.from) > 1 ? 'far' : 'near';
     for (let c = e.from; c !== e.into; c += dir) {
       const wallX = (dir > 0 ? c + 1 : c) * COLW;
@@ -556,8 +681,9 @@ function buildRules() {
     Each power point digs one layer and the goblin collects every treasure it passes. A boulder costs ${p.boulderCost} power;
     a goblin that can't break it stops.</p>
     <p><b>${t('fairness')}</b></p>
-    <h3>Treasure values (x ${t('stake')})</h3>
-    <table>${list(p.treasures).map(([k, v]) => row(`<canvas class="sym" data-sym="${k}" width="64" height="64"></canvas> ${k}`, `${v}x`)).join('')}</table>
+    <h3>${t('rulesCoins', { stake: t('stake') })}</h3>
+    <p>${t('rulesCoinsText')}</p>
+    ${coinTable(p)}
     <h3>Merging</h3>
     <p>When a goblin stops at the same depth as any goblin already stopped in another tunnel, it smashes through the walls
     and they merge: their hauls pool, the goblin grows and digs ${p.mergeBonusPower} more layer${p.mergeBonusPower > 1 ? 's' : ''}.
@@ -583,8 +709,18 @@ function buildRules() {
     <p>Maximum win is ${Number(p.maxWin).toLocaleString()}x the ${t('stake')}; a round ends when it is reached.
     Wins are shown in the player's currency. Malfunction voids all pays and plays.</p>`;
   for (const c of document.querySelectorAll('canvas.sym')) {
-    ctxSwap(c.getContext('2d'), () => drawSymbol(c.dataset.sym, 32, 32, 0.75));
+    ctxSwap(c.getContext('2d'), () => drawSymbol(c.dataset.sym, c.width / 2, c.height / 2, c.width / 80));
   }
+}
+// Treasure coins grouped by tier (Bronze / Silver / Gold), lowest value first.
+function coinTable(p) {
+  const tiers = { bronze: [], silver: [], gold: [] };
+  for (const [sym, v] of Object.entries(p.treasures || {}).sort((a, b) => a[1] - b[1])) (tiers[coinTier(sym, v)] ?? tiers.bronze).push([sym, v]);
+  return Object.entries(tiers).filter(([, list]) => list.length).map(([tier, list]) => `
+    <h4 class="tier ${tier}">${t(`tier.${tier}`)}</h4>
+    <div class="coins">${list.map(([sym, v]) => `<figure class="coin" data-sym="${sym}">
+      <canvas class="sym" data-sym="${sym}" width="104" height="104"></canvas>
+      <figcaption>${t('coinValue', { x: fmtX(v) })}</figcaption></figure>`).join('')}</div>`).join('');
 }
 // Draw into another canvas using the same drawing helpers.
 function ctxSwap(other, fn) { const prev = ctx; ctx = other; try { fn(); } finally { ctx = prev; } }

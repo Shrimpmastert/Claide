@@ -25,6 +25,12 @@ const EN = {
   hudFree: 'FRENZY {i}/{n}', hudSuper: 'SUPER FRENZY {i}/{n}', hudMine: 'MINE x{mult}',
   maxWin: 'MAX WIN! {amount}', bigWin: 'BIG WIN {amount}', megaWin: 'MEGA WIN {amount}',
   maps: '{n} Mine Maps', boulder: 'BOULDER!', merge: 'MERGE x{mult}',
+  // treasure coins
+  coinValue: '{x}x', coinCollect: '+{x}x', coinName: '{x}x COIN',
+  legendCoin: 'THE {x}x COIN! LEGENDARY HAUL!',
+  rulesCoins: 'Treasure coins (x {stake})',
+  rulesCoinsText: 'Every coin a goblin digs up adds its value to that goblin\'s haul. Mystery Ore turns into one of these coins.',
+  tier: { bronze: 'Bronze', silver: 'Silver', gold: 'Gold' },
   errors: {
     ERR_IPB: 'Not enough balance for this play.',
     ERR_IS: 'Your session has expired. Please reload the game.',

@@ -5,21 +5,33 @@
 // See web/assets/README.md for the full list with sizes.
 
 export const IMAGES = {
-  // Treasures and buried blanks (transparent PNG/WebP, square, ~200x200)
-  coin: 'symbols/coin.png',
-  ring: 'symbols/ring.png',
-  gem: 'symbols/gem.png',
-  crown: 'symbols/crown.png',
-  hoard: 'symbols/hoard.png',
+  // Treasure coins (transparent PNG, square, 256x256). The key is the book
+  // symbol; the value (x bet) is in the name. Tiers: bronze 1-10, silver
+  // 20-100, gold 250+. Missing coins are drawn as a tier-coloured disc.
+  coin_1x: 'coins/coin_1x.png',
+  coin_5x: 'coins/coin_5x.png',
+  coin_10x: 'coins/coin_10x.png',
+  coin_20x: 'coins/coin_20x.png',
+  coin_25x: 'coins/coin_25x.png',
+  coin_50x: 'coins/coin_50x.png',
+  coin_100x: 'coins/coin_100x.png',
+  coin_250x: 'coins/coin_250x.png',
+  coin_500x: 'coins/coin_500x.png',
+  coin_1000x: 'coins/coin_1000x.png',
+  coin_10000x: 'coins/coin_10000x.png',
+  // Specials and buried blanks (transparent PNG/WebP, square, ~200x200)
   mystery: 'symbols/mystery.png',
   boulder: 'symbols/boulder.png',
   rock: 'symbols/rock.png',
   bones: 'symbols/bones.png',
   dirt: 'symbols/dirt.png',
 
-  // Goblins (transparent, square, ~240x240). goblin_2..5 are optional
-  // bigger merged goblins; without them `goblin` is scaled up.
+  // Goblins (transparent, square, 480x480): full-body side view, feet at the
+  // bottom edge, swinging the pickaxe to the right. goblin_left is the mirror
+  // image (used while travelling left); without it `goblin` is flipped.
+  // goblin_2..5 are optional bigger merged goblins; without them `goblin` is scaled up.
   goblin: 'goblins/goblin.png',
+  goblin_left: 'goblins/goblin_left.png',
   goblin_2: 'goblins/goblin_2.png',
   goblin_3: 'goblins/goblin_3.png',
   goblin_4: 'goblins/goblin_4.png',

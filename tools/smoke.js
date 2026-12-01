@@ -10,6 +10,7 @@
 //      Goblin Frenzy picks, a cross-tunnel merge, rules, insufficient balance
 //   3. social mode (SOCIAL=1 CUR=XSC): no bet/buy/spin wording anywhere visible
 //   4. resume of an interrupted round (RESUME=bonus): no tunnel prompt
+//   5. no art: every image under assets/ 404s, the drawn fallbacks must carry the game
 // Fails (exit 1) on any page error, unexpected console error or failed request
 // (404s under assets/ and the deliberate 400 for insufficient balance are fine).
 // Screenshots (390x844 @2x) go to --out.
@@ -30,8 +31,9 @@ const results = [];
 const fails = [];
 const check = (ok, what) => { results.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 
-async function openPage(browser, url, label) {
+async function openPage(browser, url, label, { noArt = false } = {}) {
   const p = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  if (noArt) await p.route(/\/assets\/.*\.(png|jpe?g|webp)$/, r => r.fulfill({ status: 404, body: '' }));
   p.errors = []; p.allow400 = false;
   p.on('pageerror', e => p.errors.push(`[${label}] pageerror: ${e.message}`));
   p.on('console', m => {
@@ -86,9 +88,18 @@ async function rules(p, label) {
   const open = await p.evaluate(() => document.getElementById('rules').open);
   const txt = await p.evaluate(() => document.getElementById('rulesBody').innerText);
   check(open && /tunnel choice doesn.t change the result/i.test(txt), `${label}: rules dialog opens with fairness line`);
+  const coins = await p.evaluate(() => [...document.querySelectorAll('#rulesBody figure.coin')].map(f => f.dataset.sym));
+  const tiers = await p.evaluate(() => [...document.querySelectorAll('#rulesBody h4.tier')].map(h => h.textContent));
+  const treasures = Object.keys(JSON.parse(fs_paytable()).treasures || {});
+  check(coins.length === treasures.length && tiers.length > 0,
+    `${label}: rules show ${coins.length}/${treasures.length} treasure coins in tiers [${tiers.join(', ')}]`);
   await shot(p, `${label}_rules`);
   await p.click('#rules .close');
 }
+const fs_paytable = () => fs.readFileSync(path.join(ROOT, 'data', 'paytable.json'), 'utf8');
+// Sym of every coin collected in a book (any format).
+const collectedSyms = b => b.events.flatMap(e => (e.type === 'dig' ? e.collected.map(c => c.symbol) : []));
+
 async function buy(p, which, opts) {
   await p.click(which === 'super' ? '#buySuper' : '#buy');
   await p.waitForSelector('#confirm[open]');
@@ -129,6 +140,37 @@ async function rgs(browser, base) {
   await p.click('#ante'); await clickCol(p, 1); await finish(p); await p.click('#ante');
   await p.click('#feature'); await clickCol(p, 4); await finish(p); await p.click('#feature');
   check(true, 'rgs: ante and boosted digs');
+
+  // Mid-dig shot at normal speed: goblins standing on the tunnel floors, coins being revealed.
+  const list0 = JSON.parse(fs.readFileSync(path.join(BOOKS, 'base.json')));
+  const coinBook = list0.find(b => collectedSyms(b).length >= 3) || list0[0];
+  await p.uncheck('#turbo');
+  await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, coinBook.id]);
+  await clickCol(p, 2);
+  await p.waitForTimeout(1500); await shot(p, 'rgs_digging');
+  await p.waitForTimeout(900); await shot(p, 'rgs_digging2');
+  await finish(p);
+  await p.check('#turbo');
+
+  // The 10000x coin celebration, if any sample book collects one.
+  let legend = null;
+  for (const m of ['base', 'ante', 'feature', 'bonus', 'super']) {
+    const f = path.join(BOOKS, `${m}.json`);
+    if (!fs.existsSync(f)) continue;
+    const b = JSON.parse(fs.readFileSync(f)).find(b => collectedSyms(b).includes('coin_10000x'));
+    if (b) { legend = { mode: m, id: b.id }; break; }
+  }
+  if (legend && ['base', 'ante', 'feature'].includes(legend.mode)) {
+    await p.evaluate(([u, q]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify(q) }), [base, legend]);
+    if (legend.mode !== 'base') await p.click(`#${legend.mode}`);
+    await clickCol(p, 0);
+    const seen = await p.waitForFunction(() => { const b = document.getElementById('banner'); return !b.hidden && /10,000x COIN/i.test(b.textContent); },
+      null, { timeout: 60000, polling: 50 }).then(() => true, () => false);
+    if (seen) await shot(p, 'rgs_legend_coin');
+    await finish(p);
+    if (legend.mode !== 'base') await p.click(`#${legend.mode}`);
+    check(seen, `rgs: 10000x coin celebration banner (${legend.mode} book ${legend.id})`);
+  } else check(true, `rgs: 10000x coin celebration skipped (${legend ? `only in ${legend.mode} books` : 'no sample book collects one'})`);
 
   // Cross-tunnel merge: queue a base book with a merge until the display mapping
   // puts the two goblins at least two tunnels apart. Normal speed for the shot.
@@ -190,6 +232,25 @@ async function social(browser, base) {
   return p.errors;
 }
 
+async function noArt(browser, base) {
+  const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'noart', { noArt: true });
+  await enter(p, { turbo: false });
+  await shot(p, 'noart_idle');
+  const list = JSON.parse(fs.readFileSync(path.join(BOOKS, 'base.json')));
+  const b = list.find(b => b.events.some(e => e.type === 'merge')) || list[0];
+  await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, b.id]);
+  await clickCol(p, 1);
+  await p.waitForTimeout(1500); await shot(p, 'noart_digging');
+  await finish(p);
+  await p.check('#turbo');
+  await clickCol(p, 3); await finish(p);
+  await rules(p, 'noart');
+  const loaded = await p.evaluate(() => [...document.images].filter(i => i.complete && i.naturalWidth).length);
+  check(true, `noart: played with drawn fallbacks (${loaded} <img> loaded)`);
+  await p.close();
+  return p.errors;
+}
+
 async function resume(browser, base) {
   const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'resume');
   await p.evaluate(() => {
@@ -214,7 +275,7 @@ async function resume(browser, base) {
   const browser = await chromium.launch({ headless: !a.headed });
   const errors = [];
   const t0 = Date.now();
-  for (const [name, fn, port] of [['demo', demo, PORT], ['rgs', rgs, PORT], ['social', social, PORT + 1], ['resume', resume, PORT + 2]]) {
+  for (const [name, fn, port] of [['demo', demo, PORT], ['rgs', rgs, PORT], ['social', social, PORT + 1], ['resume', resume, PORT + 2], ['noart', noArt, PORT]]) {
     try { errors.push(...await fn(browser, `http://localhost:${port}`)); }
     catch (e) { check(false, `${name}: ${e.message.split('\n')[0]}`); }
   }

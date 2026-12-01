@@ -54,3 +54,10 @@ dialog::backdrop { background:rgba(0,0,0,.7); }
 #confirm p { font-size:17px; font-weight:700; text-align:center; margin:4px 0 16px; }
 #rules td:first-child { display:flex; align-items:center; gap:10px; text-transform:capitalize; }
 canvas.pickable { cursor:pointer; }
+#rules h4.tier { margin:12px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; }
+#rules h4.bronze { color:#e09a5f; } #rules h4.silver { color:#d8dbe0; } #rules h4.gold { color:var(--gold); }
+#rules .coins { display:flex; flex-wrap:wrap; gap:8px; }
+#rules figure.coin { margin:0; width:72px; display:flex; flex-direction:column; align-items:center; gap:2px;
+  background:#1c140d; border:1px solid #3a2c1f; border-radius:10px; padding:6px 4px; }
+#rules figure.coin canvas.sym { width:52px; height:52px; }
+#rules figure.coin figcaption { font-weight:800; font-size:14px; font-variant-numeric:tabular-nums; }
