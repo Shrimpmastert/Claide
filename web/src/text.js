@@ -6,7 +6,7 @@
 const EN = {
   balance: 'Balance', win: 'Win', bet: 'Bet', stake: 'bet', dig: 'DIG',
   ante: 'Ante Dig', anteSub: 'more Mine Maps · {cost}x',
-  feature: 'Boosted Digs', featureSub: '2 maps every dig · {cost}x',
+  feature: 'Boosted Digs', featureSub: '{maps} maps every dig · {cost}x',
   buyBonus: 'Buy Frenzy', buySuper: 'Buy Super Frenzy',
   frenzy: 'Goblin Frenzy', superFrenzy: 'Super Frenzy',
   pickTunnel: 'Pick a tunnel', you: 'YOU',

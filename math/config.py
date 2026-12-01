@@ -8,6 +8,10 @@ check the printed RTP / hit rate / max win.
 GAME_ID = "goblin_tunnels"
 TUNNELS = 5
 LAYERS = 6                      # layers 1..6 below the surface row (layer 0)
+# Burst play: the player taps a tunnel and their goblin drops there. Books use
+# tunnel PLAYER for it; the front end maps it onto the tapped tunnel. The tap
+# is cosmetic: the outcome is fixed when the round starts.
+PLAYER = 0
 TARGET_RTP = 0.965              # PLACEHOLDER
 WIN_CAP = 10000.0               # PLACEHOLDER: max win in x bet (all modes)
 
@@ -30,14 +34,14 @@ BOULDER_COST = 2                # dig power needed to break a boulder. PLACEHOLD
 # Per-zone symbol weights. "Deeper = better odds of high values". PLACEHOLDER
 SYMBOL_WEIGHTS = {
     "basegame": {
-        "topsoil": {"dirt": 80, "rock": 22, "bones": 16, "coin": 12, "ring": 5, "gem": 2},
-        "stone":   {"dirt": 30, "rock": 25, "bones": 12, "boulder": 14, "coin": 10, "ring": 12, "gem": 14, "crown": 4, "mystery": 3},
-        "deep":    {"dirt": 20, "rock": 25, "bones": 15, "boulder": 12, "ring": 8, "gem": 14, "crown": 8, "hoard": 2, "mystery": 4},
+        "topsoil": {"dirt": 95, "rock": 26, "bones": 18, "coin": 6.38, "ring": 2.55, "gem": 0.64},
+        "stone":   {"dirt": 30, "rock": 25, "bones": 12, "boulder": 14, "coin": 5.28, "ring": 6.33, "gem": 7.38, "crown": 2.11, "mystery": 1.58},
+        "deep":    {"dirt": 20, "rock": 25, "bones": 15, "boulder": 12, "ring": 4.21, "gem": 7.38, "crown": 4.21, "hoard": 1.05, "mystery": 2.11},
     },
     "freegame": {
-        "topsoil": {"dirt": 50, "rock": 15, "bones": 10, "coin": 25, "ring": 12, "gem": 4},
-        "stone":   {"dirt": 25, "rock": 20, "bones": 10, "boulder": 12, "coin": 8, "ring": 14, "gem": 18, "crown": 7, "mystery": 7},
-        "deep":    {"dirt": 18, "rock": 22, "bones": 14, "boulder": 10, "ring": 8, "gem": 14, "crown": 9, "hoard": 3, "mystery": 8},
+        "topsoil": {"dirt": 50, "rock": 15, "bones": 10, "coin": 9.06, "ring": 4.35, "gem": 1.45},
+        "stone":   {"dirt": 25, "rock": 20, "bones": 10, "boulder": 12, "coin": 2.9, "ring": 5.07, "gem": 6.52, "crown": 2.53, "mystery": 2.53},
+        "deep":    {"dirt": 18, "rock": 22, "bones": 14, "boulder": 10, "ring": 2.9, "gem": 5.07, "crown": 3.27, "hoard": 1.09, "mystery": 2.9},
     },
 }
 
@@ -45,9 +49,9 @@ SYMBOL_WEIGHTS = {
 # At most one item per tunnel (doc: "at most one per tunnel"). PLACEHOLDER
 # "ante" is the base game under Ante Dig: more maps, about 2x the bonus chance.
 SURFACE_WEIGHTS = {
-    "basegame": {"goblin": 22, "map": 6, "empty": 72},
-    "ante":     {"goblin": 22, "map": 8.0, "empty": 70.0},
-    "freegame": {"goblin": 44, "map": 4, "empty": 52},
+    "basegame": {"goblin": 14, "map": 7.8, "empty": 78.2},
+    "ante":     {"goblin": 17.6, "map": 9.9, "empty": 72.5},
+    "freegame": {"goblin": 28, "map": 5, "empty": 67},
 }
 
 # Helmet dig power 1..6 (doc). PLACEHOLDER weights
@@ -61,7 +65,7 @@ DIG_POWER_WEIGHTS = {
 # left, they break through the wall and merge. The merged goblin pools both
 # hauls, takes the multiplier for its new size, and gets MERGE_BONUS_POWER
 # extra dig power to keep going down.
-MERGE_MULTIPLIER = {1: 1, 2: 2, 3: 5, 4: 10, 5: 25}   # size -> multiplier
+MERGE_MULTIPLIER = {1: 1, 2: 2, 3: 3, 4: 5, 5: 10}   # size -> multiplier
 MERGE_BONUS_POWER = 1
 
 # ---- Mystery Ore -------------------------------------------------------
@@ -78,9 +82,9 @@ MYSTERY_REVEAL = {
 MYSTERY_SPIN_CHANCE = 0.02
 
 # ---- Mine Maps -> Free Digs ----------------------------------------------
-FREE_SPINS_FOR_MAPS = {3: 8, 4: 10, 5: 12}
+FREE_SPINS_FOR_MAPS = {3: 8, 4: 12}   # maps only land in the 4 helper tunnels
 # Spins in spins: maps landing during free digs add more digs. PLACEHOLDER
-RETRIGGER_SPINS = {2: 1, 3: 3, 4: 4, 5: 5}
+RETRIGGER_SPINS = {2: 1, 3: 3, 4: 4}
 
 # Regular free digs: persistent Mine Multiplier starts at x1 and grows per merge.
 FREE_SPIN_START_MULT = 1
@@ -88,7 +92,7 @@ FREE_SPIN_MULT_PER_MERGE = 1
 
 # ---- Super Free Digs -----------------------------------------------------
 # Bigger start and faster-growing Mine Multiplier. PLACEHOLDER
-SUPER_START_MULT = 8
+SUPER_START_MULT = 12
 SUPER_MULT_PER_MERGE = 3
 
 # ---- Hidden bonus: Golden Map ---------------------------------------------
@@ -103,7 +107,7 @@ GOLDEN_MAP_CHANCE = 0.02
 BET_MODES = {
     "base":    {"cost": 1.0,   "sims": 200_000, "kind": "spin", "surface": "basegame"},
     "ante":    {"cost": 1.25,  "sims": 200_000, "kind": "spin", "surface": "ante"},
-    "feature": {"cost": 17.0,  "sims": 100_000, "kind": "spin", "surface": "basegame", "forced_maps": 2},
+    "feature": {"cost": 13.5,  "sims": 100_000, "kind": "spin", "surface": "basegame", "forced_maps": 2},
     "bonus":   {"cost": 100.0, "sims": 20_000,  "kind": "buy",  "super": False},
     "super":   {"cost": 450.0, "sims": 20_000,  "kind": "buy",  "super": True},
 }

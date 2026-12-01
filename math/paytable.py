@@ -25,6 +25,7 @@ def write():
         "mergeMultiplier": {str(k): v for k, v in C.MERGE_MULTIPLIER.items()},
         "mergeBonusPower": C.MERGE_BONUS_POWER,
         "freeSpins": {str(k): v for k, v in C.FREE_SPINS_FOR_MAPS.items()},
+        "featureMaps": C.BET_MODES["feature"].get("forced_maps", 0),
         "retrigger": {str(k): v for k, v in C.RETRIGGER_SPINS.items()},
         "freeMult": {"start": C.FREE_SPIN_START_MULT, "perMerge": C.FREE_SPIN_MULT_PER_MERGE},
         "superMult": {"start": C.SUPER_START_MULT, "perMerge": C.SUPER_MULT_PER_MERGE},

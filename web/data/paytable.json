@@ -14,28 +14,27 @@
   "mergeMultiplier": {
     "1": 1,
     "2": 2,
-    "3": 5,
-    "4": 10,
-    "5": 25
+    "3": 3,
+    "4": 5,
+    "5": 10
   },
   "mergeBonusPower": 1,
   "freeSpins": {
     "3": 8,
-    "4": 10,
-    "5": 12
+    "4": 12
   },
+  "featureMaps": 2,
   "retrigger": {
     "2": 1,
     "3": 3,
-    "4": 4,
-    "5": 5
+    "4": 4
   },
   "freeMult": {
     "start": 1,
     "perMerge": 1
   },
   "superMult": {
-    "start": 8,
+    "start": 12,
     "perMerge": 3
   },
   "mysterySpinChance": 0.02,
@@ -51,7 +50,7 @@
       "rtp": 0.965
     },
     "feature": {
-      "cost": 17.0,
+      "cost": 13.5,
       "kind": "spin",
       "rtp": 0.965
     },

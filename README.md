@@ -1,4 +1,6 @@
-# Goblin Tunnels (Stake Engine)
+# Goblin Tunnels (Stake Engine burst game)
+
+See `CLAUDE.md` for the project map, commands and agent workflow.
 
 Dig-and-collect slot. Goblins drop into five mine tunnels, dig down and collect the
 treasure they pass. Goblins that meet underground merge into bigger goblins with
@@ -32,48 +34,49 @@ raw RTP within a few percent of target (check with `tune.py`). Run stats go to
 Every number is in `math/config.py`. The values marked PLACEHOLDER were not in the
 design doc and were filled in so the model runs end to end.
 
-### Rules as implemented
+### Rules as implemented (burst game)
 
-1. **Bury.** 5 tunnels × 6 layers. Each cell gets a treasure, blank (dirt, rock,
-   bones) or boulder, drawn from its zone's weights (topsoil 1–2, stone 3–4,
-   deep vein 5–6).
-2. **Drop.** Each surface slot gets a goblin with dig power 1–6, a Mine Map, or nothing.
-3. **Dig.** Goblins dig left to right, one layer per power point. A boulder costs
-   2 power. If the goblin can't afford it, the boulder stops it.
-4. **Merge.** If a goblin stops at the same depth as the goblin in the tunnel to its
-   left, they merge: hauls pool, size grows, multiplier becomes
-   `MERGE_MULTIPLIER[size]` (x1, x2, x5, x10, x25), and the merged goblin gets +1 dig
-   power. Merges can chain left to right across all five tunnels.
-5. **Pay.** Each goblin pays its haul × multiplier.
-6. **Mystery Ore.** Purple "?" blocks glow through the dirt. Each spin picks one hidden
-   treasure, and every Mystery Ore dug that spin turns into it.
-7. **Mystery Spin.** 2% of paid spins: the mine rumbles and every tunnel without a
-   map gets a goblin.
-8. **Free Digs.** 3/4/5 Mine Maps give 8/10/12 free digs. Free digs use richer tables
-   and a Mine Multiplier that starts at x1, grows +1 per merge and lasts the whole bonus.
-   **Spins in spins:** 2 maps during free digs add +1, 3/4/5 add +3/+4/+5.
-9. **Super Free Digs.** Mine Multiplier starts at x8 and grows +3 per merge.
-10. **Hidden bonus: Golden Map.** Each map has a 2% chance to be golden. It isn't shown
-    as golden unless it matters. A trigger with a golden map starts Super Free Digs
-    instead of regular ones, including a regular bonus buy. 3+ maps with a golden one
-    during regular free digs upgrade the bonus to Super mid-round.
-11. Max win 10000x the bet in every mode.
+1. **Pick.** The player taps one of 5 tunnels (or presses 1–5). Their goblin drops there.
+   The pick is cosmetic: every outcome is fixed when the round starts. Books always put
+   the player's goblin in tunnel 0, and the front end maps it onto the tapped tunnel.
+   The rules screen says so.
+2. **Bury.** 5 tunnels × 6 layers. Each cell gets a treasure, blank (dirt, rock,
+   bones), boulder or Mystery Ore, drawn from its zone's weights (topsoil 1–2,
+   stone 3–4, deep vein 5–6).
+3. **Drop.** The player's goblin always lands. Each other tunnel gets a helper goblin,
+   a Mine Map, or nothing. Every goblin has dig power 1–6.
+4. **Dig.** Helpers dig first in random order, and the player's goblin digs last. Each
+   point of power digs one layer, and a boulder costs 2.
+5. **Merge.** A goblin that stops at the same depth as *any* stopped goblin smashes
+   sideways through the walls and merges with it. Hauls pool, the multiplier steps up
+   (`MERGE_MULTIPLIER`), and the merged goblin digs 1 more layer. Merges can chain.
+6. **Pay.** Each goblin pays its haul × its multiplier.
+7. **Mystery Ore / Mystery Rumble.** Every Mystery Ore dug in a round becomes the same
+   random treasure. A Mystery Rumble puts a goblin in every tunnel without a map.
+8. **Goblin Frenzy.** 3 or 4 Mine Maps give 8 or 12 free digs, and the player picks a
+   tunnel each dig (3 s auto-pick). The Mine Multiplier grows with every merge. 2+ maps
+   during the Frenzy add more digs.
+9. **Super Frenzy.** The Mine Multiplier starts much higher and grows faster. A hidden
+   Golden Map upgrades any Frenzy to Super, at the trigger or mid-Frenzy.
+10. Max win 10000x the bet in every mode.
 
 ### Bet modes
 
-| Mode | Cost | What it does | Bonus chance |
+| Mode | Player sees | Cost | Bonus chance |
 |---|---|---|---|
-| `base` | 1x | Normal spin | 1 in ~520 |
-| `ante` | 1.25x | Ante Dig: more Mine Maps land | 1 in ~235 |
-| `feature` | 17x | Feature Spins: 2 Mine Maps placed every spin | 1 in ~6 |
-| `bonus` | 100x | Buy Free Digs (3–5 maps; a golden map still upgrades it) | always |
-| `super` | 450x | Buy Super Free Digs | always |
+| `base` | DIG | 1x | 1 in ~550 |
+| `ante` | Ante Dig: more Mine Maps | 1.25x | 1 in ~280 |
+| `feature` | Boosted Digs: 2 maps every dig | 13.5x | 1 in ~7 |
+| `bonus` | Buy Frenzy | 100x | always |
+| `super` | Buy Super Frenzy | 450x | always |
 
-All five modes are fitted to 96.5% RTP. About 5–7% of bonuses become Super through the Golden Map.
+Every mode is fitted to 96.5% RTP. About 6% of Frenzies become Super through the Golden Map.
+Rebalance after any rule change with `python3 math/autotune.py --write`. Targets are at
+the top of that file.
 
 ### Book events
 
-`reveal` (board, surface, `mysterySpin`), `dig`, `mysteryReveal`, `merge`,
+`reveal` (board, surface, `mysterySpin`), `digOrder`, `dig`, `mysteryReveal`, `merge`,
 `mineMultiplier`, `spinWin`, `setTotalWin`, `freeSpinTrigger` (`super`),
 `updateFreeSpin`, `freeSpinRetrigger` (`added`), `superUpgrade`, `freeSpinEnd`, `finalWin`. All amounts are hundredths of the bet.
 

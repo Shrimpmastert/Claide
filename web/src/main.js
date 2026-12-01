@@ -491,7 +491,7 @@ function setBet() {
   $('buyCost').textContent = c('bonus');
   $('superCost').textContent = c('super');
   $('anteSub').textContent = t('anteSub', { cost: modes.ante?.cost });
-  $('featureSub').textContent = t('featureSub', { cost: modes.feature?.cost });
+  $('featureSub').textContent = t('featureSub', { cost: modes.feature?.cost, maps: paytable?.featureMaps ?? 2 });
 }
 function setSpinMode(m) {
   spinMode = spinMode === m ? 'base' : m;
@@ -576,7 +576,7 @@ function buildRules() {
     <p>The Mine Multiplier starts at x${p.superMult.start} and grows by ${p.superMult.perMerge} with every merge.
     A Golden Mine Map can turn ${t('frenzy')} into ${t('superFrenzy')}, when it starts or during the feature.</p>
     <h3>Modes</h3>
-    <p>${t('ante')}: more Mine Maps land. ${t('feature')}: 2 Mine Maps land on every dig.</p>
+    <p>${t('ante')}: more Mine Maps land. ${t('feature')}: ${p.featureMaps ?? 2} Mine Maps land on every dig.</p>
     <table>${list(p.modes).map(([k, v]) => row(modeName[k] || k, `${v.cost}x · RTP ${pct(v.rtp)}`)).join('')}</table>
     <h3>General</h3>
     <p>${t('fairness')} The tunnel you pick only changes where the round is shown.</p>

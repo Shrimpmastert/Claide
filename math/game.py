@@ -24,21 +24,22 @@ def new_map(rng):
 
 
 def drop(rng, surface_key, power_key, forced_maps=0, mystery_spin=False):
-    """Surface row: goblin (with dig power), Mine Map, or empty per tunnel."""
+    """Surface row. Tunnel C.PLAYER (book coordinates) always holds the player's
+    goblin; the front end shows that tunnel wherever the player tapped.
+    The other tunnels get a helper goblin, a Mine Map, or nothing."""
+    others = [t for t in range(C.TUNNELS) if t != C.PLAYER]
     surface = [None] * C.TUNNELS
-    for t in rng.sample(range(C.TUNNELS), forced_maps):
+    surface[C.PLAYER] = {"kind": "goblin", "player": True}
+    for t in rng.sample(others, min(forced_maps, len(others))):
         surface[t] = new_map(rng)
     sw = C.SURFACE_WEIGHTS[surface_key]
-    for t in range(C.TUNNELS):
+    for t in others:
         if surface[t] is not None:
             continue
         kind = weighted(rng, sw)
-        if kind == "map":
-            surface[t] = new_map(rng)
-        else:
-            surface[t] = {"kind": kind}
+        surface[t] = new_map(rng) if kind == "map" else {"kind": kind}
     if mystery_spin:  # every tunnel without a map gets a goblin
-        for t in range(C.TUNNELS):
+        for t in others:
             if surface[t]["kind"] != "map":
                 surface[t] = {"kind": "goblin"}
     for s in surface:
@@ -88,9 +89,12 @@ def play_spin(rng, game_type, events, surface_key=None, forced_maps=0, mine=None
             events.append({"type": "mysteryReveal", "symbol": mystery_symbol})
         return depth, got, blocked
 
-    for t in range(C.TUNNELS):
-        if surface[t]["kind"] != "goblin":
-            continue
+    # Helpers dig first (random order), the player's goblin digs last.
+    order = [t for t in range(C.TUNNELS) if t != C.PLAYER and surface[t]["kind"] == "goblin"]
+    rng.shuffle(order)
+    order.append(C.PLAYER)
+    events.append({"type": "digOrder", "order": order})
+    for t in order:
         power = surface[t]["power"]
         depth, got, blocked = do_dig(t, 0, power)
         haul = sum(c["value"] for c in got)
@@ -98,25 +102,31 @@ def play_spin(rng, game_type, events, surface_key=None, forced_maps=0, mine=None
                        "collected": got, "blockedBy": blocked, "haul": haul})
         g = {"size": 1, "haul": haul, "depth": depth}
         goblins[t] = g
-        # Meet the neighbour on the left at the same depth -> merge and keep digging.
-        left = goblins[t - 1] if t > 0 else None
-        if left is not None and left["depth"] == g["depth"]:
-            g["size"] += left["size"]
+        # Any goblin already stopped at the same depth smashes through the walls
+        # and merges in. The merged goblin digs on, which can chain more merges.
+        while True:
+            other = next((o for o in range(C.TUNNELS)
+                          if o != t and goblins[o] is not None and goblins[o]["depth"] == g["depth"]), None)
+            if other is None:
+                break
+            left = goblins[other]
+            g["size"] = min(g["size"] + left["size"], max(C.MERGE_MULTIPLIER))
             g["haul"] += left["haul"]
-            goblins[t - 1] = None
-            events.append({"type": "merge", "from": t - 1, "into": t, "depth": g["depth"],
+            goblins[other] = None
+            events.append({"type": "merge", "from": other, "into": t, "depth": g["depth"],
                            "size": g["size"], "multiplier": C.MERGE_MULTIPLIER[g["size"]],
                            "haul": g["haul"], "bonusPower": C.MERGE_BONUS_POWER})
             if mine is not None:
                 mine["mult"] += mine["per_merge"]
                 events.append({"type": "mineMultiplier", "value": mine["mult"]})
             new_depth, got, blocked = do_dig(t, g["depth"], C.MERGE_BONUS_POWER)
-            if new_depth != g["depth"] or got:
-                g["haul"] += sum(c["value"] for c in got)
-                events.append({"type": "dig", "tunnel": t, "from": g["depth"], "to": new_depth,
-                               "power": C.MERGE_BONUS_POWER, "collected": got,
-                               "blockedBy": blocked, "haul": g["haul"]})
-                g["depth"] = new_depth
+            if new_depth == g["depth"] and not got:
+                break
+            g["haul"] += sum(c["value"] for c in got)
+            events.append({"type": "dig", "tunnel": t, "from": g["depth"], "to": new_depth,
+                           "power": C.MERGE_BONUS_POWER, "collected": got,
+                           "blockedBy": blocked, "haul": g["haul"]})
+            g["depth"] = new_depth
 
     results, win = [], 0
     for t, g in enumerate(goblins):
@@ -155,7 +165,7 @@ def free_digs(rng, events, spins, positions, super_mode, total, cap):
         events.append({"type": "setTotalWin", "amount": total + free_win})
         maps, golden = map_info(surface)
         if len(maps) >= 2:  # spins in spins
-            added = C.RETRIGGER_SPINS[min(len(maps), 5)]
+            added = C.RETRIGGER_SPINS[min(len(maps), 4)]
             spins += added
             events.append({"type": "freeSpinRetrigger", "added": added, "totalFs": spins})
         if golden and len(maps) >= 3 and not super_mode:  # hidden upgrade mid-bonus
@@ -174,7 +184,7 @@ def play_round(rng, book_id, mode):
     cap = cents(C.WIN_CAP)
 
     if spec["kind"] == "buy":
-        forced = weighted(rng, {3: 80, 4: 15, 5: 5})
+        forced = weighted(rng, {3: 85, 4: 15})
         base_win, surface = play_spin(rng, "basegame", events, forced_maps=forced)
     else:
         base_win, surface = play_spin(rng, "basegame", events, surface_key=spec["surface"],
@@ -186,7 +196,7 @@ def play_round(rng, book_id, mode):
     free_win, went_super = 0, False
     if len(maps) >= 3:
         super_mode = spec.get("super", False) or bool(golden)
-        free_win, went_super = free_digs(rng, events, C.FREE_SPINS_FOR_MAPS[min(len(maps), 5)],
+        free_win, went_super = free_digs(rng, events, C.FREE_SPINS_FOR_MAPS[min(len(maps), 4)],
                                          maps, super_mode, total, cap)
         total += free_win
 
