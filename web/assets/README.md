@@ -13,18 +13,15 @@ screens. The sizes below are 2× and give sharp results.
 
 | File | Size (px) | What it is |
 |---|---|---|
-| `symbols/coin.png` | 200×200 | Coin, lowest treasure |
-| `symbols/ring.png` | 200×200 | Ring |
-| `symbols/gem.png` | 200×200 | Gem |
-| `symbols/crown.png` | 200×200 | Crown |
-| `symbols/hoard.png` | 200×200 | Hoard Chest, top treasure |
+| `coins/coin_<N>x.png` | 256×256 | **Filled.** The 11 treasure coins, N = 1, 5, 10, 20, 25, 50, 100, 250, 500, 1000, 10000 (value × bet in the name). Bronze 1–10, silver 20–100, gold 250+. These replace the old coin/ring/gem/crown/hoard symbols. Made with `tools/coin_tiers.py`; masters in `art/coins/` |
 | `symbols/mystery.png` | 200×200 | Mystery Ore "?" block. Also shown faintly through covered dirt |
 | `symbols/boulder.png` | 200×200 | Boulder (costs 2 dig power) |
 | `symbols/rock.png` | 200×200 | Blank: rock |
 | `symbols/bones.png` | 200×200 | Blank: bones |
 | `symbols/dirt.png` | 200×200 | Blank: dirt |
-| `goblins/goblin.png` | 240×240 | Single goblin with helmet. Dig power number is drawn on top of the helmet |
-| `goblins/goblin_2.png` … `goblin_5.png` | 240×240 | Optional bigger merged goblins (2–5). Without them `goblin.png` is scaled up |
+| `goblins/goblin.png` | 480×480 | **Filled.** Full-body goblin miner swinging a pickaxe to the right, centred on a square transparent canvas (~4% margin). Dig power number is drawn on top of the helmet. Master: `art/goblin/goblin_full.png` |
+| `goblins/goblin_left.png` | 480×480 | **Filled.** Mirror image of `goblin.png`, used while the goblin travels left (without it `goblin.png` is flipped) |
+| `goblins/goblin_2.png` … `goblin_5.png` | 480×480 | Optional bigger merged goblins (2–5). Without them `goblin.png` is scaled up |
 | `surface/map.png` | 200×160 | Mine Map scatter |
 | `surface/map_golden.png` | 200×160 | Golden Mine Map. Only shown when it triggers or upgrades the bonus |
 | `backgrounds/sky_base.png` | 1200×220 | Strip above the mine, base game. Include the grass line at the bottom |
@@ -36,7 +33,7 @@ screens. The sizes below are 2× and give sharp results.
 | `cells/cell_covered.png` | 200×168 | Cell that hasn't been dug (semi-transparent lets the zone show through) |
 | `cells/cell_open.png` | 200×168 | Dug-out cell behind a revealed symbol |
 | `ui/logo.png` | 960×360 | Game logo on the loading screen |
-| `ui/favicon.png` | 64×64 | Browser tab icon |
+| `ui/favicon.png` | 64×64 | **Filled.** Browser tab icon: goblin head + helmet (512px master `art/goblin/favicon_512.png`) |
 | `ui/page_bg.jpg` | 1920×1080 | Optional page background behind the game |
 
 Layout of the board, in logical pixels: the sky strip is 600×110, each layer is a
@@ -49,3 +46,13 @@ Layout of the board, in logical pixels: the sky strip is 600×110, each layer is
 `music_base.mp3` (loops), `music_free.mp3` (loops).
 
 To rename or add a slot, edit `web/src/assets.js`.
+
+## Masters and tools
+
+Full-size masters live in `art/` (not shipped). `tools/sprite_tools.py` regenerates the
+game-sized goblin (`square`, add `--bottom` to stand it on the bottom margin), the favicon
+(`crop`), slices parts sheets (`parts`) and builds light/dark/checker preview sheets
+(`preview`). `art/goblin/parts/` holds the separated goblin body parts (head, helmet,
+hood, eyes, brows, mouths, arms, torso, belt, pants, legs, boots, pickaxe handle and
+head) for future rigged animation; they are not used by the game yet. See
+`art/goblin/parts/_sheet.png`.
