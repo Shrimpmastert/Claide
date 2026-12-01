@@ -3,3 +3,4 @@ __pycache__/
 # Full Stake math output is large; regenerate with `python math/run.py`.
 library/publish_files/
 dist/
+tools/out/

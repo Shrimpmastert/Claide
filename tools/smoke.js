@@ -1,0 +1,227 @@
+#!/usr/bin/env node
+// End-to-end smoke test of the web front end in headless Chromium.
+//
+//   NODE_PATH=$(npm root -g) node tools/smoke.js [--out tools/out] [--books web/books]
+//                                                 [--root web] [--port 8790] [--headed 1]
+//
+// Starts tools/mock_rgs.js itself (ports PORT..PORT+2) and runs:
+//   1. demo mode (no launch params, local sample books from <root>/books)
+//   2. RGS mode (?sessionID&rgs_url) on --books: tunnel picks, every mode, buys,
+//      Goblin Frenzy picks, a cross-tunnel merge, rules, insufficient balance
+//   3. social mode (SOCIAL=1 CUR=XSC): no bet/buy/spin wording anywhere visible
+//   4. resume of an interrupted round (RESUME=bonus): no tunnel prompt
+// Fails (exit 1) on any page error, unexpected console error or failed request
+// (404s under assets/ and the deliberate 400 for insufficient balance are fine).
+// Screenshots (390x844 @2x) go to --out.
+'use strict';
+const path = require('path'), fs = require('fs');
+const { chromium } = require('playwright');
+const { start } = require('./mock_rgs.js');
+
+const a = {};
+process.argv.slice(2).forEach((v, i, l) => { if (v.startsWith('--')) a[v.slice(2)] = l[i + 1]; });
+const ROOT = path.resolve(a.root || path.join(__dirname, '..', 'web'));
+const BOOKS = path.resolve(a.books || path.join(ROOT, 'books'));
+const OUT = path.resolve(a.out || path.join(__dirname, 'out'));
+const PORT = Number(a.port || 8790);
+fs.mkdirSync(OUT, { recursive: true });
+
+const results = [];
+const fails = [];
+const check = (ok, what) => { results.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
+
+async function openPage(browser, url, label) {
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  p.errors = []; p.allow400 = false;
+  p.on('pageerror', e => p.errors.push(`[${label}] pageerror: ${e.message}`));
+  p.on('console', m => {
+    if (m.type() !== 'error') return;
+    if (/Failed to load resource/.test(m.text())) return;   // judged by the response listener below
+    p.errors.push(`[${label}] console: ${m.text()}`);
+  });
+  p.on('response', r => {
+    const s = r.status(), u = r.url();
+    if (s === 404 && u.includes('/assets/')) return;          // art/sound not added yet
+    if (s === 400 && p.allow400) return;                      // deliberate insufficient balance
+    if (s >= 400) p.errors.push(`[${label}] HTTP ${s} ${u}`);
+  });
+  p.on('requestfailed', r => { if (!r.url().includes('/assets/')) p.errors.push(`[${label}] request failed ${r.url()}`); });
+  await p.goto(url);
+  await p.waitForSelector('#loader .tap:not([hidden])', { timeout: 30000 });
+  return p;
+}
+async function enter(p, { turbo = true } = {}) {
+  await p.click('#loader');
+  await p.waitForSelector('#loader', { state: 'hidden' });
+  if (turbo && await p.isVisible('#turboWrap')) await p.check('#turbo');
+}
+const shot = (p, name) => p.screenshot({ path: path.join(OUT, `${name}.png`) });
+const isIdle = p => p.evaluate(() => !document.getElementById('spin').disabled && !document.getElementById('board').dataset.picking);
+async function clickCol(p, col) {
+  const b = await p.locator('#board').boundingBox();
+  await p.mouse.click(b.x + b.width * (col + 0.5) / 5, b.y + b.height * 0.45);
+}
+// Wait for the round to finish, answering Goblin Frenzy pick prompts on the way.
+async function finish(p, { picks = [], countdownShot = null, timeout = 240000 } = {}) {
+  const t0 = Date.now(); let n = 0, shotTaken = false, prompts = 0;
+  await p.waitForTimeout(150);
+  while (!(await isIdle(p))) {
+    if (Date.now() - t0 > timeout) throw new Error('round did not finish');
+    if (await p.evaluate(() => !!document.getElementById('board').dataset.picking)) {
+      prompts++;
+      if (countdownShot && !shotTaken) { await shot(p, countdownShot); shotTaken = true; }
+      if (n < picks.length) await clickCol(p, picks[n++]);
+      // otherwise leave it: the countdown auto-picks the last tunnel
+      await p.waitForFunction(() => !document.getElementById('board').dataset.picking, null, { timeout: 10000 });
+    }
+    await p.waitForTimeout(100);
+  }
+  return { prompts };
+}
+const visibleText = p => p.evaluate(() => [document.querySelector('main').innerText,
+  document.getElementById('rulesBody').innerText, document.getElementById('confirmText').innerText].join('\n'));
+
+async function rules(p, label) {
+  await p.click('#rulesBtn');
+  const open = await p.evaluate(() => document.getElementById('rules').open);
+  const txt = await p.evaluate(() => document.getElementById('rulesBody').innerText);
+  check(open && /tunnel choice doesn.t change the result/i.test(txt), `${label}: rules dialog opens with fairness line`);
+  await shot(p, `${label}_rules`);
+  await p.click('#rules .close');
+}
+async function buy(p, which, opts) {
+  await p.click(which === 'super' ? '#buySuper' : '#buy');
+  await p.waitForSelector('#confirm[open]');
+  await p.click('#confirm button[value=ok]');
+  return finish(p, opts);
+}
+
+async function demo(browser, base) {
+  const p = await openPage(browser, `${base}/`, 'demo');
+  await enter(p);
+  await shot(p, 'demo_idle');
+  for (const c of [0, 4, 1]) { await clickCol(p, c); await finish(p); }
+  check(true, 'demo: picked tunnels 1, 5, 2 and played');
+  await p.click('#spin'); await finish(p);
+  await p.keyboard.press('4'); await finish(p);
+  check(true, 'demo: DIG button and key 4');
+  await p.click('#ante'); await clickCol(p, 2); await finish(p); await p.click('#ante');
+  await p.click('#feature'); await clickCol(p, 3); await finish(p); await clickCol(p, 0); await finish(p); await p.click('#feature');
+  check(true, 'demo: ante and boosted digs');
+  const r = await buy(p, 'bonus', { picks: [1, 3] });
+  check(r.prompts > 0, `demo: frenzy buy showed ${r.prompts} tunnel prompts`);
+  await buy(p, 'super', {});
+  check(true, 'demo: super frenzy buy');
+  await rules(p, 'demo');
+  const txt = await visibleText(p);
+  check(!/spin/i.test(txt), 'demo: no "spin" in visible text');
+  await p.close();
+  return p.errors;
+}
+
+async function rgs(browser, base) {
+  const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'rgs');
+  await enter(p);
+  await shot(p, 'rgs_idle');
+  for (const c of [3, 0, 4, 2]) { await clickCol(p, c); await finish(p); }
+  check(true, 'rgs: picked tunnels 4, 1, 5, 3 and played');
+  await shot(p, 'rgs_after_round');
+  await p.click('#ante'); await clickCol(p, 1); await finish(p); await p.click('#ante');
+  await p.click('#feature'); await clickCol(p, 4); await finish(p); await p.click('#feature');
+  check(true, 'rgs: ante and boosted digs');
+
+  // Cross-tunnel merge: queue a base book with a merge until the display mapping
+  // puts the two goblins at least two tunnels apart. Normal speed for the shot.
+  const list = JSON.parse(fs.readFileSync(path.join(BOOKS, 'base.json')));
+  const mergeBooks = list.filter(b => b.events.some(e => e.type === 'merge'));
+  let far = false;
+  if (mergeBooks.length) {
+    await p.uncheck('#turbo');
+    for (let i = 0; i < 8 && !far; i++) {
+      const b = mergeBooks[i % mergeBooks.length];
+      await p.evaluate(([u, id]) => fetch(`${u}/mock/queue`, { method: 'POST', body: JSON.stringify({ mode: 'base', id }) }), [base, b.id]);
+      await clickCol(p, i % 5);
+      const got = await p.waitForSelector('#board[data-merge=far]', { timeout: 15000 }).then(() => true, () => false);
+      if (got) { await p.waitForTimeout(120); await shot(p, 'rgs_merge_far'); far = true; await p.waitForTimeout(500); await shot(p, 'rgs_merge_after'); }
+      await finish(p);
+    }
+    await p.check('#turbo');
+  }
+  // Old-format books (no digOrder) only merge with the left neighbour, so a far merge can't happen there.
+  const newFormat = list.some(b => b.events.some(e => e.type === 'digOrder'));
+  check(far || !mergeBooks.length || !newFormat,
+    `rgs: cross-tunnel merge ${!mergeBooks.length ? 'skipped (no merge books)' : far ? 'captured' : newFormat ? 'NOT seen' : 'not expected (old-format books)'}`);
+
+  const r = await buy(p, 'bonus', { picks: [0, 4, 2], countdownShot: 'rgs_frenzy_pick' });
+  check(r.prompts > 0, `rgs: frenzy buy showed ${r.prompts} tunnel prompts`);
+  await shot(p, 'rgs_after_frenzy');
+  await buy(p, 'super', {});
+  check(true, 'rgs: super frenzy buy');
+  await rules(p, 'rgs');
+  const txt = await visibleText(p);
+  check(!/spin/i.test(txt), 'rgs: no "spin" in visible text');
+
+  // Too expensive: max bet + super buy -> ERR_IPB from the RGS, shown in the status line.
+  for (let i = 0; i < 8; i++) await p.click('#betUp');
+  p.allow400 = true;
+  await p.click('#buySuper'); await p.waitForSelector('#confirm[open]'); await p.click('#confirm button[value=ok]');
+  await p.waitForTimeout(800);
+  const status = await p.textContent('#status');
+  check(/not enough/i.test(status), `rgs: insufficient balance message ("${status}")`);
+  p.allow400 = false;
+  await p.close();
+  return p.errors;
+}
+
+async function social(browser, base) {
+  const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'social');
+  await enter(p);
+  await clickCol(p, 1); await finish(p);
+  await p.click('#buy'); await p.waitForSelector('#confirm[open]');
+  const confirmText = await p.textContent('#confirmText');
+  await p.click('#confirm button[value=cancel]');
+  await rules(p, 'social');
+  await shot(p, 'social_main');
+  const txt = await visibleText(p) + '\n' + confirmText;
+  const bad = txt.match(/\bbets?\b|\bbuy|spin/gi);
+  check(!bad, `social: no bet/buy/spin wording${bad ? ` (found: ${[...new Set(bad)].join(', ')})` : ''}`);
+  check(/SC /.test(await p.textContent('#balance')), 'social: XSC balance shown as SC');
+  await p.close();
+  return p.errors;
+}
+
+async function resume(browser, base) {
+  const p = await openPage(browser, `${base}/?sessionID=x&rgs_url=${base}`, 'resume');
+  await p.evaluate(() => {
+    window.__prompts = 0;
+    new MutationObserver(() => { if (document.getElementById('board').dataset.picking) window.__prompts++; })
+      .observe(document.getElementById('board'), { attributes: true });
+  });
+  await enter(p);
+  await finish(p);
+  const prompts = await p.evaluate(() => window.__prompts);
+  check(prompts === 0, `resume: interrupted frenzy replayed with ${prompts} tunnel prompts`);
+  await p.close();
+  return p.errors;
+}
+
+(async () => {
+  const servers = [
+    await start({ root: ROOT, books: BOOKS, port: PORT, env: {} }),
+    await start({ root: ROOT, books: BOOKS, port: PORT + 1, env: { SOCIAL: '1', CUR: 'XSC' } }),
+    await start({ root: ROOT, books: BOOKS, port: PORT + 2, env: { RESUME: 'bonus' } }),
+  ];
+  const browser = await chromium.launch({ headless: !a.headed });
+  const errors = [];
+  const t0 = Date.now();
+  for (const [name, fn, port] of [['demo', demo, PORT], ['rgs', rgs, PORT], ['social', social, PORT + 1], ['resume', resume, PORT + 2]]) {
+    try { errors.push(...await fn(browser, `http://localhost:${port}`)); }
+    catch (e) { check(false, `${name}: ${e.message.split('\n')[0]}`); }
+  }
+  await browser.close();
+  servers.forEach(s => s.close());
+  for (const e of errors) check(false, e);
+  console.log(results.join('\n'));
+  console.log(`\nbooks: ${BOOKS}\nscreenshots: ${OUT}\n${fails.length ? `FAIL (${fails.length})` : 'PASS'} in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  process.exit(fails.length ? 1 : 0);
+})();

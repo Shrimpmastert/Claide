@@ -53,3 +53,4 @@ dialog::backdrop { background:rgba(0,0,0,.7); }
 #rules .close { float:right; }
 #confirm p { font-size:17px; font-weight:700; text-align:center; margin:4px 0 16px; }
 #rules td:first-child { display:flex; align-items:center; gap:10px; text-transform:capitalize; }
+canvas.pickable { cursor:pointer; }
