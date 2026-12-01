@@ -13,7 +13,7 @@ def weighted(rng, table):
 
 
 def bury(rng, game_type):
-    """Every cell gets a treasure, blank, boulder or Mystery Ore. board[tunnel][layer-1]."""
+    """Every cell gets a coin, blank, boulder or Mystery Ore. board[tunnel][layer-1]."""
     w = C.SYMBOL_WEIGHTS[game_type]
     return [[weighted(rng, w[C.ZONE_OF_LAYER[layer]]) for layer in range(1, C.LAYERS + 1)]
             for _ in range(C.TUNNELS)]
@@ -61,9 +61,9 @@ def dig(column, depth, power, mystery_symbol):
         depth += 1
         if sym == C.MYSTERY:
             collected.append({"layer": depth, "symbol": mystery_symbol, "mystery": True,
-                              "value": cents(C.TREASURE_VALUES[mystery_symbol])})
-        elif sym in C.TREASURE_VALUES:
-            collected.append({"layer": depth, "symbol": sym, "value": cents(C.TREASURE_VALUES[sym])})
+                              "value": cents(C.COIN_VALUES[mystery_symbol])})
+        elif sym in C.COIN_VALUES:
+            collected.append({"layer": depth, "symbol": sym, "value": cents(C.COIN_VALUES[sym])})
     return depth, collected, blocked
 
 

@@ -15,10 +15,10 @@ How it works
   mode costs) map onto concrete config.py values (see `concrete()`). Knob value
   1.0 for a scale means "as config.py is now", so the tool can be re-run.
 - Stages, in order (free digs first because base modes contain the bonus value):
-    free     fg_treasure  -> bonus-buy raw RTP = TARGET_RTP (cost fixed)
+    free     fg_coins     -> bonus-buy raw RTP = TARGET_RTP (cost fixed)
              super_start / super_per grid + super cost (nice number, 4-5x bonus)
-    base     base_map (analytic trigger rate), base_low -> hit rate,
-             base_high -> raw RTP
+    base     base_map (analytic trigger rate), base_bronze -> hit rate,
+             base_upper -> raw RTP
     ante     ante_map (analytic, trigger x ANTE_RATIO of base), ante_goblin -> RTP
     feature  feature cost -> nice number giving TARGET_RTP
 - Spin-mode RTP is measured with a low-noise estimator:
@@ -47,8 +47,11 @@ import game
 TARGETS = {
     "rtp": C.TARGET_RTP,          # every mode's raw RTP aims here
     "rtp_tol": 0.015,             # acceptable |raw - target| (run.py tilts the rest)
-    "base_hit": 0.38,             # aim; acceptable 0.30-0.45
-    "base_hit_range": (0.30, 0.45),
+    # Every coin is worth >= 1x the bet (no sub-bet "small wins" like the old
+    # sub-1x treasures), so a base hit costs much more RTP than before and
+    # the hit rate has to sit lower to keep RTP at target.
+    "base_hit": 0.28,             # aim; acceptable 0.20-0.40
+    "base_hit_range": (0.20, 0.40),
     "base_trigger": 1 / 550,      # base bonus chance; acceptable 1/400..1/700
     "ante_ratio": 2.0,            # ante triggers this many times more often than base
     "super_cost_ratio": (4.0, 5.0),   # super cost / bonus cost
@@ -64,7 +67,12 @@ SIMS = {"spin": 200_000, "feature": 60_000, "bonus": 40_000, "super": 100_000,
 CHUNK = 5000
 WORKERS = 4
 
-TREASURES = set(C.TREASURE_VALUES) | {C.MYSTERY}
+# Knobs scale symbol weights by coin tier (config.COIN_TIER_OF), never by
+# symbol name, so adding/renaming coins needs no change here. Mystery Ore is
+# grouped with the upper tiers (it can reveal silver/gold).
+BRONZE = {s for s, t in C.COIN_TIER_OF.items() if t == "bronze"}
+UPPER = (set(C.COIN_VALUES) - BRONZE) | {C.MYSTERY}
+COINS = BRONZE | UPPER
 SNAP = {k: copy.deepcopy(getattr(C, k)) for k in
         ("SYMBOL_WEIGHTS", "SURFACE_WEIGHTS", "SUPER_START_MULT", "SUPER_MULT_PER_MERGE", "BET_MODES")}
 
@@ -76,9 +84,9 @@ def initial_knobs():
     sw = SNAP["SURFACE_WEIGHTS"]
     bm = SNAP["BET_MODES"]
     return {
-        "fg_treasure": 1.0,       # x freegame treasure + mystery weights (all zones)
-        "base_low": 1.0,          # x basegame topsoil treasure weights
-        "base_high": 1.0,         # x basegame stone/deep treasure + mystery weights
+        "fg_coins": 1.0,          # x freegame coin + mystery weights (all zones)
+        "base_bronze": 1.0,       # x basegame bronze coin weights (all zones)
+        "base_upper": 1.0,        # x basegame silver/gold coin + mystery weights
         "base_map": sw["basegame"]["map"],
         "ante_map": sw["ante"]["map"],
         "ante_goblin": sw["ante"]["goblin"],
@@ -95,7 +103,9 @@ def r1(x, nd=1):
 
 
 def r2(x):
-    return r1(x, 2)
+    """Weights: 3 significant figures (rare coins have weights << 0.01)."""
+    x = float(f"{x:.3g}")
+    return int(x) if x == int(x) and x >= 1 else x
 
 
 def concrete(k):
@@ -105,13 +115,13 @@ def concrete(k):
     sym = SNAP["SYMBOL_WEIGHTS"]
     for zone, w in sym["freegame"].items():
         for s, v in w.items():
-            if s in TREASURES:
-                out[("SYMBOL_WEIGHTS", "freegame", zone, s)] = r2(v * k["fg_treasure"])
+            if s in COINS:
+                out[("SYMBOL_WEIGHTS", "freegame", zone, s)] = r2(v * k["fg_coins"])
     for zone, w in sym["basegame"].items():
-        scale = k["base_low"] if zone == "topsoil" else k["base_high"]
         for s, v in w.items():
-            if s in TREASURES:
-                out[("SYMBOL_WEIGHTS", "basegame", zone, s)] = r2(max(0.01, v * scale))
+            if s in COINS:
+                scale = k["base_bronze"] if s in BRONZE else k["base_upper"]
+                out[("SYMBOL_WEIGHTS", "basegame", zone, s)] = r2(max(1e-5, v * scale))
     sw = SNAP["SURFACE_WEIGHTS"]
     for key, gob, mp in (("basegame", sw["basegame"]["goblin"], k["base_map"]),
                          ("ante", k["ante_goblin"], k["ante_map"])):
@@ -337,7 +347,7 @@ def stage_free(k, sc):
     # The bonus buy contains golden-map upgrades to Super, so it depends on the
     # super multipliers: alternate until the chosen multipliers stop changing.
     for _ in range(4):
-        solve("fg_treasure", bonus_rtp, k, t, 0.003)
+        solve("fg_coins", bonus_rtp, k, t, 0.003)
         print("== free digs: super buy (multiplier grid + cost) ==", flush=True)
         best = None
         for st in TARGETS["super_grid"]["start"]:
@@ -368,8 +378,8 @@ def stage_base(k, sc, fv):
     print(f"  base_map={k['base_map']} -> trigger 1/{1/trigger_rate(map_prob(k, 'basegame')):.0f}", flush=True)
     n = n_of("spin", sc)
     for _ in range(2):
-        solve("base_low", lambda kk: sim_mode(kk, "base", n)["hit"], k, TARGETS["base_hit"], 0.005)
-        solve("base_high", lambda kk: spin_rtp(kk, "base", fv, n)["rtp_cv"], k, TARGETS["rtp"], 0.002)
+        solve("base_bronze", lambda kk: sim_mode(kk, "base", n)["hit"], k, TARGETS["base_hit"], 0.005)
+        solve("base_upper", lambda kk: spin_rtp(kk, "base", fv, n)["rtp_cv"], k, TARGETS["rtp"], 0.002)
 
 
 def stage_ante(k, sc, fv):
@@ -440,7 +450,10 @@ def check(rows):
 
 
 def fmt(v):
-    return repr(v) if isinstance(v, float) else str(v)
+    if isinstance(v, float):
+        s = repr(v)
+        return f"{v:.10f}".rstrip("0") if "e" in s else s   # no exponent notation
+    return str(v)
 
 
 def write_config(changes, path="config.py"):
@@ -454,11 +467,21 @@ def write_config(changes, path="config.py"):
         i = top
         for key in keys[1:-1]:
             i = next(j for j in range(i, end) if re.match(rf'\s*"{key}"\s*:', lines[j]))
+            # narrow [i, end) to this dict's lines (dicts may span several lines)
+            depth, j = 0, i
+            for j in range(i, end):
+                depth += lines[j].count("{") - lines[j].count("}")
+                if depth <= 0:
+                    break
+            end = j + 1
         leaf = rf'("{keys[-1]}"\s*:\s*)[-\d._]+'
-        new, n = re.subn(leaf, lambda m: m.group(1) + fmt(val), lines[i], count=1)
-        if n != 1:
+        for i in range(i, end):
+            new, n = re.subn(leaf, lambda m: m.group(1) + fmt(val), lines[i], count=1)
+            if n == 1:
+                lines[i] = new
+                break
+        else:
             sys.exit(f"could not find {keys} in {path}")
-        lines[i] = new
     # Safety: the new file must equal the old one with exactly `changes` applied.
     text = "\n".join(lines)
     before, after = {}, {}

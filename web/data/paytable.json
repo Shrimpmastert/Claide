@@ -4,11 +4,30 @@
   "layers": 6,
   "maxWin": 10000.0,
   "treasures": {
-    "coin": 0.2,
-    "ring": 0.5,
-    "gem": 1.2,
-    "crown": 6.0,
-    "hoard": 25.0
+    "coin_1x": 1.0,
+    "coin_5x": 5.0,
+    "coin_10x": 10.0,
+    "coin_20x": 20.0,
+    "coin_25x": 25.0,
+    "coin_50x": 50.0,
+    "coin_100x": 100.0,
+    "coin_250x": 250.0,
+    "coin_500x": 500.0,
+    "coin_1000x": 1000.0,
+    "coin_10000x": 10000.0
+  },
+  "coinTiers": {
+    "coin_1x": "bronze",
+    "coin_5x": "bronze",
+    "coin_10x": "bronze",
+    "coin_20x": "silver",
+    "coin_25x": "silver",
+    "coin_50x": "silver",
+    "coin_100x": "silver",
+    "coin_250x": "gold",
+    "coin_500x": "gold",
+    "coin_1000x": "gold",
+    "coin_10000x": "gold"
   },
   "boulderCost": 2,
   "mergeMultiplier": {
@@ -34,8 +53,8 @@
     "perMerge": 1
   },
   "superMult": {
-    "start": 12,
-    "perMerge": 3
+    "start": 10,
+    "perMerge": 4
   },
   "mysterySpinChance": 0.02,
   "modes": {
@@ -50,7 +69,7 @@
       "rtp": 0.965
     },
     "feature": {
-      "cost": 13.5,
+      "cost": 14.0,
       "kind": "spin",
       "rtp": 0.965
     },
@@ -60,7 +79,7 @@
       "rtp": 0.965
     },
     "super": {
-      "cost": 450.0,
+      "cost": 440.0,
       "kind": "buy",
       "rtp": 0.965
     }

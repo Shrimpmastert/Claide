@@ -40,9 +40,10 @@ design doc and were filled in so the model runs end to end.
    The pick is cosmetic: every outcome is fixed when the round starts. Books always put
    the player's goblin in tunnel 0, and the front end maps it onto the tapped tunnel.
    The rules screen says so.
-2. **Bury.** 5 tunnels × 6 layers. Each cell gets a treasure, blank (dirt, rock,
-   bones), boulder or Mystery Ore, drawn from its zone's weights (topsoil 1–2,
-   stone 3–4, deep vein 5–6).
+2. **Bury.** 5 tunnels × 6 layers. Each cell gets a multiplier coin, blank (dirt,
+   rock, bones), boulder or Mystery Ore, drawn from its zone's weights. Bronze coins
+   (1x/5x/10x) are common in the topsoil, silver (20x–100x) sits in the stone, and gold
+   (250x–10,000x) is rare and deep.
 3. **Drop.** The player's goblin always lands. Each other tunnel gets a helper goblin,
    a Mine Map, or nothing. Every goblin has dig power 1–6.
 4. **Dig.** Helpers dig first in random order, and the player's goblin digs last. Each
@@ -52,7 +53,7 @@ design doc and were filled in so the model runs end to end.
    (`MERGE_MULTIPLIER`), and the merged goblin digs 1 more layer. Merges can chain.
 6. **Pay.** Each goblin pays its haul × its multiplier.
 7. **Mystery Ore / Mystery Rumble.** Every Mystery Ore dug in a round becomes the same
-   random treasure. A Mystery Rumble puts a goblin in every tunnel without a map.
+   random coin. A Mystery Rumble puts a goblin in every tunnel without a map.
 8. **Goblin Frenzy.** 3 or 4 Mine Maps give 8 or 12 free digs, and the player picks a
    tunnel each dig (3 s auto-pick). The Mine Multiplier grows with every merge. 2+ maps
    during the Frenzy add more digs.
@@ -64,11 +65,11 @@ design doc and were filled in so the model runs end to end.
 
 | Mode | Player sees | Cost | Bonus chance |
 |---|---|---|---|
-| `base` | DIG | 1x | 1 in ~550 |
-| `ante` | Ante Dig: more Mine Maps | 1.25x | 1 in ~280 |
-| `feature` | Boosted Digs: 2 maps every dig | 13.5x | 1 in ~7 |
+| `base` | DIG | 1x | 1 in ~590 |
+| `ante` | Ante Dig: more Mine Maps | 1.25x | 1 in ~270 |
+| `feature` | Boosted Digs: 2 maps every dig | 14x | 1 in ~7 |
 | `bonus` | Buy Frenzy | 100x | always |
-| `super` | Buy Super Frenzy | 450x | always |
+| `super` | Buy Super Frenzy | 440x | always |
 
 Every mode is fitted to 96.5% RTP. About 6% of Frenzies become Super through the Golden Map.
 Rebalance after any rule change with `python3 math/autotune.py --write`. Targets are at
